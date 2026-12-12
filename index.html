@@ -15,18 +15,18 @@
 <style>
 :root{
   --bg:#ffffff;--bg2:#f5f5f7;--bg3:#e9e9ee;--fg:#1f1f24;--fg2:#55555f;--fg3:#8a8a94;--line:#e0e0e6;
-  --accent:#6d4aff;--accent-fg:#fff;--accent-soft:#6d4aff1a;--danger:#d33a3a;--ok:#1f9d55;--warn:#c98a00;
+  --accent:var(--accent-l,#6d4aff);--accent-fg:var(--accent-fg-l,#fff);--accent-soft:color-mix(in srgb,var(--accent) 10%,transparent);--danger:#d33a3a;--ok:#1f9d55;--warn:#c98a00;
   --mark:#fff1a0;--code:#f1f1f4;--shadow:0 10px 32px #0002;
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){
   --bg:#1e1e22;--bg2:#161619;--bg3:#2a2a30;--fg:#e7e7ec;--fg2:#a9a9b3;--fg3:#6f6f79;--line:#2f2f36;
-  --accent:#9d85ff;--accent-fg:#111;--accent-soft:#9d85ff24;--mark:#5e5216;--code:#27272d;--shadow:0 10px 32px #0009;
+  --accent:var(--accent-d,#9d85ff);--accent-fg:var(--accent-fg-d,#111);--accent-soft:color-mix(in srgb,var(--accent) 14%,transparent);--mark:#5e5216;--code:#27272d;--shadow:0 10px 32px #0009;
   color-scheme:dark;
 }}
 :root[data-theme=dark]{
   --bg:#1e1e22;--bg2:#161619;--bg3:#2a2a30;--fg:#e7e7ec;--fg2:#a9a9b3;--fg3:#6f6f79;--line:#2f2f36;
-  --accent:#9d85ff;--accent-fg:#111;--accent-soft:#9d85ff24;--mark:#5e5216;--code:#27272d;--shadow:0 10px 32px #0009;
+  --accent:var(--accent-d,#9d85ff);--accent-fg:var(--accent-fg-d,#111);--accent-soft:color-mix(in srgb,var(--accent) 14%,transparent);--mark:#5e5216;--code:#27272d;--shadow:0 10px 32px #0009;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -246,6 +246,11 @@ dialog::backdrop{background:#0006}
 #menu .sw.on{border-color:var(--fg)}
 #menu .sw.none{background:var(--bg3)!important}
 #menu button.hopt{padding:5px 12px}
+.accents{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.accents button{width:30px;height:30px;border-radius:50%;border:2px solid transparent;padding:0;box-shadow:inset 0 0 0 1px #0002}
+.accents button.on{border-color:var(--fg);transform:scale(1.08)}
+.accents label{flex-direction:row!important;align-items:center;gap:6px;margin-left:4px}
+.accents input[type=color]{width:34px;height:30px;padding:0;border:0;background:none}
 .row.colored,.row.inh{position:relative}
 .row.colored{background:color-mix(in srgb,var(--rc) 14%,var(--bg2));color:color-mix(in srgb,var(--rc) 78%,var(--fg))}
 .row.colored::before{content:'';position:absolute;left:-6px;top:1px;bottom:1px;width:3px;border-radius:0 3px 3px 0;background:var(--rc)}
@@ -295,6 +300,7 @@ dialog::backdrop{background:#0006}
     <div class="side-actions">
       <button class="btn primary" id="btnNew" title="Nova nota"><span data-ic="plus"></span>Nota</button>
       <button class="btn" id="btnFolder" title="Nova pasta" data-ic="folderPlus"></button>
+      <button class="btn" id="btnFoldAll" title="Recolher todas as pastas" data-ic="foldIn"></button>
       <button class="btn" id="btnDaily" title="Nota do dia" data-ic="calendar"></button>
     </div>
     <div class="search"><input id="q" type="search" placeholder="Buscar notas ou #tag" autocomplete="off"></div>
@@ -344,6 +350,9 @@ dialog::backdrop{background:#0006}
   <label class="chk"><input type="checkbox" name="auto"> Sincronizar automaticamente</label>
   <div class="rowx"><button type="button" id="btnTest">Testar conexão</button><span id="testOut"></span></div>
   <h4>Aparência</h4>
+  <label>Cor de destaque</label>
+  <div class="accents" id="accentPick"></div>
+  <p class="hint">Vale para todos os aparelhos e para o relógio (quando ele estiver em "Igual ao app web").</p>
   <label>Tema<select name="theme"><option value="auto">Automático (do sistema)</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
   <h4>Importar</h4>
   <div class="rowx"><button type="button" id="btnImpDir">Importar pasta (cofre do Obsidian)</button><button type="button" id="btnImpFiles">Importar arquivos</button></div>
@@ -380,6 +389,8 @@ const I={
   sliders:'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
   plus:'M12 5v14M5 12h14',
   folderPlus:'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v6M9 14h6',
+  foldIn:'M7 20l5-5 5 5M7 4l5 5 5-5',
+  foldOut:'M7 15l5 5 5-5M7 9l5-5 5 5',
   folder:'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   calendar:'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM16 2v4M8 2v4M3 10h18',
   pencil:'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
@@ -663,6 +674,22 @@ const folders=new Set(LS.get('folders',[]));
 const collapsed=new Set(LS.get('collapsed',['attachments']));
 const narrow=()=>innerWidth<=760;
 
+// cor de destaque: padrão roxo (como o Obsidian); a escolhida fica em .cofre/meta.json
+const ACCENT_PRESETS=[['#6d4aff','Roxo'],['#2f7cf6','Azul'],['#0fb5c9','Ciano'],['#22a55a','Verde'],['#e0a800','Amarelo'],['#f07a18','Laranja'],['#e5484d','Vermelho'],['#e0408f','Rosa'],['#8b8d98','Grafite']];
+function applyAccent(hex){
+  const st=document.documentElement.style;
+  const m=/^#([0-9a-f]{6})$/i.exec(hex||'');
+  if(!m){['--accent-l','--accent-d','--accent-fg-l','--accent-fg-d'].forEach(k=>st.removeProperty(k));LS.set('accent','');return}
+  const n=parseInt(m[1],16),c=[n>>16&255,n>>8&255,n&255];
+  const mix=(t,w)=>'#'+c.map(v=>Math.round(v*(1-t)+w*t).toString(16).padStart(2,'0')).join('');
+  const lum=(r,g,b)=>0.2126*r+0.7152*g+0.0722*b;
+  const dark=mix(0.3,255);const dc=parseInt(dark.slice(1),16);
+  st.setProperty('--accent-l',hex);st.setProperty('--accent-d',dark);
+  st.setProperty('--accent-fg-l',lum(...c)>150?'#111':'#fff');
+  st.setProperty('--accent-fg-d',lum(dc>>16&255,dc>>8&255,dc&255)>150?'#111':'#fff');
+  LS.set('accent',hex);
+}
+applyAccent(LS.get('accent',''));
 function applyTheme(){if(settings.theme==='auto')document.documentElement.removeAttribute('data-theme');else document.documentElement.dataset.theme=settings.theme}
 // modos: live (formatado e editável, como o Obsidian), source (código Markdown), read (somente leitura)
 function effMode(){
@@ -1362,7 +1389,7 @@ function renderTree(){
   };
   walk(buildTree(),0,'');
   if(!frag.childNodes.length){const d=document.createElement('div');d.className='empty-list';d.textContent='Nenhuma nota ainda.';frag.append(d)}
-  $('#tree').replaceChildren(frag);renderTags();updateStatus();updateStar();
+  $('#tree').replaceChildren(frag);renderTags();updateStatus();updateStar();updateFoldAllBtn();
 }
 function renderSearch(){
   const q=$('#q').value.trim();let res=[];
@@ -1456,11 +1483,11 @@ $('#q').addEventListener('input',()=>renderTree());
 /* ---------- favoritos e cores das notas (arquivo .cofre/meta.json, sincronizado) ---------- */
 const NOTE_COLORS=[['','Sem cor'],['#e5484d','Vermelho'],['#f76b15','Laranja'],['#ffc53d','Amarelo'],['#30a46c','Verde'],['#12a594','Verde-água'],['#0090ff','Azul'],['#8e4ec6','Roxo'],['#d6409f','Rosa'],['#8b8d98','Cinza']];
 let meta={fav:{},color:{}};
-function normMeta(m){return {fav:(m&&m.fav)||{},color:(m&&m.color)||{}}}
-function loadMeta(){const r=files.get(META);try{meta=normMeta(r&&!r.deleted?JSON.parse(r.content):{})}catch{meta=normMeta({})}}
+function normMeta(m){return {fav:(m&&m.fav)||{},color:(m&&m.color)||{},accent:(m&&m.accent)||null}}
+function loadMeta(){const r=files.get(META);try{meta=normMeta(r&&!r.deleted?JSON.parse(r.content):{})}catch{meta=normMeta({})}applyAccent(meta.accent&&meta.accent.c)}
 // junta dois arquivos de meta: vale a alteração mais recente de cada nota
 function mergeMeta(a,b){
-  a=normMeta(a);b=normMeta(b);const out={fav:{},color:{}};
+  a=normMeta(a);b=normMeta(b);const out={fav:{},color:{},accent:!a.accent?b.accent:!b.accent?a.accent:((b.accent.t||0)>(a.accent.t||0)?b.accent:a.accent)};
   for(const k of ['fav','color'])for(const key of new Set([...Object.keys(a[k]),...Object.keys(b[k])])){
     const x=a[k][key],y=b[k][key];out[k][key]=!x?y:!y?x:((y.t||0)>(x.t||0)?y:x);
   }
@@ -1819,7 +1846,23 @@ $('#swlist').onclick=e=>{const d=e.target.closest('.res');if(!d)return;$('#dlgSw
 $('#dlgSwitch').addEventListener('click',e=>{if(e.target===e.currentTarget)e.currentTarget.close()});
 
 /* ---------- configurações e importação ---------- */
+let accentChoice='';
+function drawAccentPick(){
+  const box=$('#accentPick');box.innerHTML='';
+  const cur=accentChoice||'#6d4aff';
+  ACCENT_PRESETS.forEach(([hex,label])=>{
+    const b=document.createElement('button');b.type='button';b.title=label;b.style.background=hex;
+    if(cur.toLowerCase()===hex)b.classList.add('on');
+    b.onclick=()=>{accentChoice=hex;applyAccent(hex);drawAccentPick()};box.append(b);
+  });
+  const custom=!ACCENT_PRESETS.some(([h])=>h===cur.toLowerCase());
+  const lab=document.createElement('label');lab.innerHTML='<input type="color"> Outra';
+  const inp=lab.querySelector('input');inp.value=cur;if(custom)inp.style.outline='2px solid var(--fg)';
+  inp.oninput=()=>{accentChoice=inp.value;applyAccent(inp.value)};inp.onchange=()=>drawAccentPick();
+  box.append(lab);
+}
 function openSettings(){
+  accentChoice=(meta.accent&&meta.accent.c)||LS.get('accent','')||'';drawAccentPick();
   const f=$('#setForm');for(const k of ['owner','repo','branch','token','device','theme'])f.elements[k].value=settings[k]||'';
   f.elements.auto.checked=!!settings.auto;$('#testOut').textContent='';
   $('#dlgSettings').returnValue='';$('#dlgSettings').showModal();
@@ -1828,7 +1871,9 @@ function readForm(){const f=$('#setForm');const o={};for(const k of ['owner','re
   const m=/github\.com\/([^/]+)\/([^/#?]+)/.exec(o.repo);if(m){o.owner=m[1];o.repo=m[2].replace(/\.git$/,'')}
   if(!o.branch)o.branch='main';return o}
 $('#dlgSettings').addEventListener('close',()=>{
-  if($('#dlgSettings').returnValue!=='save')return;
+  const saved=(meta.accent&&meta.accent.c)||'';
+  if($('#dlgSettings').returnValue!=='save'){applyAccent(saved);return} // cancelou: volta a cor
+  if(accentChoice&&accentChoice!==saved){meta.accent={c:accentChoice,t:Date.now()};saveMeta()}
   const prev=settings;settings=Object.assign({},settings,readForm());LS.set('settings',settings);applyTheme();
   const changedRepo=prev.owner!==settings.owner||prev.repo!==settings.repo||prev.branch!==settings.branch;
   if(changedRepo&&prev.repo)for(const r of files.values()){r.baseSha=null;r.pristine=false}
@@ -2046,6 +2091,18 @@ $('#btnNew').onclick=()=>newNote();
 $('#emNew').onclick=()=>newNote();
 $('#btnDaily').onclick=openDaily;$('#emDaily').onclick=openDaily;
 $('#btnFolder').onclick=()=>newFolder();
+function folderPaths(){const out=[];const walk=n=>{for(const d of n.dirs.values()){out.push(d.path);walk(d)}};walk(buildTree());return out}
+function updateFoldAllBtn(){
+  const b=$('#btnFoldAll');if(!b)return;const fs=folderPaths();
+  const anyOpen=fs.some(f=>!collapsed.has(f));
+  b.innerHTML=ic(anyOpen?'foldIn':'foldOut');b.title=anyOpen?'Recolher todas as pastas':'Expandir todas as pastas';
+  b.style.display=fs.length?'':'none';
+}
+$('#btnFoldAll').onclick=()=>{
+  const fs=folderPaths();const anyOpen=fs.some(f=>!collapsed.has(f));
+  if(anyOpen)fs.forEach(f=>collapsed.add(f));else fs.forEach(f=>collapsed.delete(f));
+  LS.set('collapsed',[...collapsed]);renderTree();
+};
 $('#btnSide').onclick=()=>{if(narrow())document.body.classList.toggle('side-open');else document.body.classList.toggle('side-hidden')};
 $('#scrim').onclick=()=>document.body.classList.remove('side-open');
 document.querySelectorAll('#modes button').forEach(b=>b.onclick=()=>setMode(b.dataset.m));
