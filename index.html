@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-<script src="cm.js"></script>
+<script src="cm.js?v=2"></script>
 <style>
 :root{
   --bg:#ffffff;--bg2:#f5f5f7;--bg3:#e9e9ee;--fg:#1f1f24;--fg2:#55555f;--fg3:#8a8a94;--line:#e0e0e6;
@@ -153,6 +153,26 @@ body.mode-read #toolbar,body.viewer #toolbar,body.nofile #toolbar{display:none}
 .lp-embed{border-left:3px solid var(--line);padding:.35em 0 .35em 14px;margin:0}
 .lp-embed>:last-child{margin-bottom:0}.lp-embed>.et+*{margin-top:.2em}
 .lp-file{color:var(--accent);cursor:pointer}
+/* tópicos recolhíveis */
+#ed .cm-line{position:relative}
+.lp-fold{position:absolute;left:-22px;top:.15em;width:20px;height:1.3em;display:grid;place-items:center;cursor:pointer;color:var(--fg3);opacity:0;transition:opacity .12s;border-radius:4px}
+.lp-fold svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;transition:transform .12s}
+.lp-fold.open svg{transform:rotate(90deg)}
+.lp-fold:hover{color:var(--fg);background:var(--bg3)}
+.cm-line:hover .lp-fold,.lp-fold.closed{opacity:1}
+.lp-fold.closed{color:var(--accent)}
+@media (hover:none){.lp-fold{opacity:.55}}
+.cm-line.lp-h1 .lp-fold,.cm-line.lp-h2 .lp-fold,.cm-line.lp-h3 .lp-fold{top:.25em}
+.lp-folded{display:inline-block;margin-left:6px;padding:0 7px;border-radius:6px;background:var(--bg3);color:var(--fg3);font-size:.8em;cursor:pointer;vertical-align:middle}
+.lp-folded:hover{color:var(--fg)}
+/* leitura: tópicos com subtópicos abrem e fecham */
+.md li.fold-li{position:relative}
+.md .fold-tg{position:absolute;left:-1.35em;top:.2em;width:1.1em;height:1.1em;display:grid;place-items:center;cursor:pointer;color:var(--fg3);border-radius:4px}
+.md .fold-tg:hover{color:var(--fg);background:var(--bg3)}
+.md .fold-tg svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;transition:transform .12s;transform:rotate(90deg)}
+.md li.folded>.fold-tg svg{transform:none}
+.md li.folded>ul,.md li.folded>ol{display:none}
+.md li.folded>.fold-tg{color:var(--accent)}
 body.viewer #modes,body.plain #modes{display:none}
 #empty{position:absolute;inset:60px 0 0;display:none;place-content:center;text-align:center;gap:14px;color:var(--fg2);padding:20px}
 body.nofile #empty{display:grid}
@@ -790,6 +810,50 @@ function wTable(src){
     return wrap;
   },true);
 }
+// Tópico recolhível: um item de lista com subtópicos (ou um título) dobra até o fim do bloco.
+function foldRangeFor(state,line){
+  const text=line.text;
+  if(/^\s*#{1,6}\s/.test(text)){const r=CM.foldable(state,line.from,line.to);return r&&r.to>r.from?r:null}
+  if(!/^\s*(?:[-*+]|\d+[.)])\s/.test(text))return null;
+  const tree=CM.syntaxTree(state);
+  let node=tree.resolveInner(line.from+text.search(/\S/)+1,1);
+  while(node&&node.name!=='ListItem')node=node.parent;
+  if(!node||state.doc.lineAt(node.from).number!==line.number)return null;
+  if(!node.getChild('BulletList')&&!node.getChild('OrderedList'))return null;
+  let to=node.to;const last=state.doc.lineAt(to);if(!last.text.trim()&&last.number>line.number)to=state.doc.line(last.number-1).to;
+  return to>line.to?{from:line.to,to}:null;
+}
+class FoldWidget extends CM.WidgetType{
+  constructor(folded){super();this.folded=folded}
+  eq(o){return o.folded===this.folded}
+  toDOM(view){
+    const b=document.createElement('span');b.className='lp-fold '+(this.folded?'closed':'open');
+    b.title=this.folded?'Expandir':'Recolher';b.innerHTML='<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
+    b.addEventListener('mousedown',e=>{e.preventDefault();e.stopPropagation();toggleFoldAt(view,view.state.doc.lineAt(view.posAtDOM(b)))});
+    return b;
+  }
+  ignoreEvent(){return true}
+}
+function toggleFoldAt(view,line){
+  const r=foldRangeFor(view.state,line);if(!r)return false;
+  let found=null;CM.foldedRanges(view.state).between(r.from,r.from,(f,t)=>{if(f===r.from)found={from:f,to:t}});
+  view.dispatch({effects:found?CM.unfoldEffect.of(found):CM.foldEffect.of(r)});
+  return true;
+}
+const foldKey=p=>'folds:'+p;
+function saveFolds(state){
+  if(!current)return;const lines=[];
+  CM.foldedRanges(state).between(0,state.doc.length,f=>{lines.push(state.doc.lineAt(f).number)});
+  LS.set(foldKey(current),lines.length?lines:null);
+}
+function restoreFolds(){
+  const lines=LS.get(foldKey(current),null);if(!Array.isArray(lines)||!lines.length)return;
+  const st=view.state,effects=[];
+  for(const n of lines){if(n<1||n>st.doc.lines)continue;const r=foldRangeFor(st,st.doc.line(n));if(r)effects.push(CM.foldEffect.of(r))}
+  if(effects.length)view.dispatch({effects});
+}
+// Ctrl+. recolhe/expande o tópico onde está o cursor
+function toggleFoldCursor(){const line=view.state.doc.lineAt(view.state.selection.main.head);return toggleFoldAt(view,line)}
 function docFrontmatterEnd(doc){
   if(doc.lines<2||doc.line(1).text.replace(/\r$/,'')!=='---')return 0;
   for(let i=2;i<=Math.min(doc.lines,300);i++){const t=doc.line(i).text.replace(/\r$/,'');if(t==='---'||t==='...')return doc.line(i).to}
@@ -810,6 +874,8 @@ function buildLP(state){
 
   const fm=docFrontmatterEnd(doc);
   if(fm)eachLine(0,fm,l=>lineCls(l.from,'lp-fm'));
+  const foldedAt=new Set();CM.foldedRanges(state).between(0,doc.length,f=>{foldedAt.add(f)});
+  const addFold=line=>{const r=foldRangeFor(state,line);if(r)out.push(CM.Decoration.widget({widget:new FoldWidget(foldedAt.has(r.from)),side:-1}).range(line.from))};
   const tree=CM.ensureSyntaxTree(state,doc.length,400)||CM.syntaxTree(state);
   const code=[],links=[],images=[];
   tree.iterate({enter:n=>{
@@ -819,6 +885,7 @@ function buildLP(state){
     let m;
     if((m=/^ATXHeading(\d)$/.exec(name))){
       lineCls(n.from,'lp-h'+m[1]);
+      addFold(doc.lineAt(n.from));
       const hm=n.node.firstChild;
       if(hm&&hm.name==='HeaderMark'&&!lineActive(n.from))hide(hm.from,Math.min(hm.to+1,n.to));
       return;
@@ -845,6 +912,7 @@ function buildLP(state){
     if(name==='URL'){const p=n.node.parent;if(p&&p.name!=='Link'&&p.name!=='Image')mark(n.from,n.to,'lp-link',{'data-href':doc.sliceString(n.from,n.to)});return}
     if(name==='ListItem'){
       const lm=n.node.firstChild;if(!lm||lm.name!=='ListMark')return;
+      addFold(doc.lineAt(n.from));
       const task=lm.nextSibling;
       if(task&&task.name==='Task'){
         const tm=task.firstChild;
@@ -958,7 +1026,7 @@ const lpField=CM.StateField.define({
   update(v,tr){
     let frozen=v.frozen;
     for(const e of tr.effects)if(e.is(lpFreeze))frozen=e.value;
-    const refresh=tr.effects.some(e=>e.is(lpRefresh))||(v.frozen&&!frozen);
+    const refresh=tr.effects.some(e=>e.is(lpRefresh)||e.is(CM.foldEffect)||e.is(CM.unfoldEffect))||(v.frozen&&!frozen);
     if(tr.docChanged||refresh||(tr.selection&&!frozen))return {deco:buildLP(tr.state),frozen};
     return frozen===v.frozen?v:{deco:v.deco,frozen};
   },
@@ -1008,11 +1076,13 @@ function onEdPaste(e){
 }
 function onEditorUpdate(u){
   if(u.docChanged&&!u.transactions.some(t=>t.annotation(Remote))){dirtyEditor=true;clearTimeout(saveT);saveT=setTimeout(flushSave,600)}
+  if(u.transactions.some(t=>t.effects.some(e=>e.is(CM.foldEffect)||e.is(CM.unfoldEffect))))saveFolds(u.state);
 }
 const appKeys=[
   {key:'Mod-b',run:()=>{wrap('**','**','negrito');return true}},
   {key:'Mod-i',run:()=>{wrap('*','*','itálico');return true}},
   {key:'Mod-Enter',run:()=>{toggleTaskAtCursor();return true}},
+  {key:'Mod-.',run:()=>toggleFoldCursor()},
   ...[0,1,2,3,4,5,6].map(n=>({key:'Mod-Alt-'+n,run:()=>{setHeading(n);return true}})),
 ];
 function edExtensions(){
@@ -1029,13 +1099,14 @@ function edExtensions(){
     CM.placeholder('Comece a escrever…'),
     CM.EditorView.contentAttributes.of({spellcheck:'true',autocapitalize:'sentences',autocorrect:'on'}),
     lpCompartment.of(effMode()==='live'?livePreview:[]),
+    CM.codeFolding({placeholderDOM:(view,onclick)=>{const s=document.createElement('span');s.className='lp-folded';s.textContent='…';s.title='Expandir';s.onclick=onclick;return s}}),
     CM.EditorView.updateListener.of(onEditorUpdate),
     CM.EditorView.domEventHandlers({mousedown:onEdMouseDown,paste:onEdPaste,blur:()=>{flushSave()},
       keydown:()=>{if(lpFrozen()){clearTimeout(unfreezeT);view.dispatch({effects:lpFreeze.of(false)})}return false}}),
   ];
 }
 const view=new CM.EditorView({parent:$('#ed'),state:CM.EditorState.create({doc:'',extensions:edExtensions()})});
-function loadDoc(text){view.setState(CM.EditorState.create({doc:text,extensions:edExtensions()}))}
+function loadDoc(text){view.setState(CM.EditorState.create({doc:text,extensions:edExtensions()}));try{restoreFolds()}catch(e){}}
 // troca só o trecho que mudou (mantém cursor e rolagem)
 function setDocText(v,remote){
   const cur=view.state.doc.toString();if(cur===v)return;
@@ -1120,6 +1191,15 @@ function enhance(root,from,top,depth){
     const h=a.getAttribute('href');
     if(/^(https?:|mailto:|tel:)/i.test(h)){a.target='_blank';a.rel='noopener noreferrer'}
     else if(!h.startsWith('#')&&!h.startsWith('blob:')){a.dataset.note=h;a.classList.add('wikilink');if(!resolveLink(h,from))a.classList.add('missing');a.removeAttribute('href')}
+  });
+  root.querySelectorAll('li').forEach(li=>{
+    if(li.querySelector(':scope>ul,:scope>ol')&&!li.querySelector(':scope>.fold-tg')){
+      li.classList.add('fold-li');
+      const tg=document.createElement('span');tg.className='fold-tg';tg.title='Recolher/expandir';
+      tg.innerHTML='<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
+      tg.onclick=e=>{e.stopPropagation();li.classList.toggle('folded')};
+      li.prepend(tg);
+    }
   });
   root.querySelectorAll('blockquote').forEach(bq=>{
     const p=bq.firstElementChild;if(!p||p.tagName!=='P')return;
@@ -1214,6 +1294,14 @@ function linePrefix(prefix){
   }).join('\n');
   replaceRange(ls,le,out,ls+out.length);
 }
+function insertFoldTopic(){
+  const s=ed.selectionStart,e=ed.selectionEnd,v=ed.value;
+  const sel=v.slice(s,e).trim();
+  const title=sel&&!sel.includes('\n')?sel:'Tópico';
+  const before=s===0||v[s-1]==='\n'?'':'\n';
+  const block=before+'- '+title+'\n\t- ';
+  replaceRange(s,e,block,s+before.length+2,s+before.length+2+title.length);
+}
 function insertBlock(txt){
   const s=ed.selectionStart,v=ed.value;
   const before=s===0||v[s-1]==='\n'?(s>1&&v[s-2]!=='\n'&&s>0?'\n':''):'\n\n';
@@ -1285,6 +1373,7 @@ const TB=[
   ['#','Tag',()=>wrap('#','','tag')],
   ['ⓘ','Destaque (callout)',()=>insertBlock('> [!note] Título\n> Texto')],
   ['—','Linha divisória',()=>insertBlock('---')],
+  ['<span style="font-size:13px">▸≡</span>','Tópico recolhível (Ctrl+. recolhe/expande)',()=>insertFoldTopic()],
 ];
 TB.forEach(([h,t,fn])=>{const b=document.createElement('button');b.innerHTML=h;b.title=t;b.setAttribute('aria-label',t);
   b.addEventListener('pointerdown',e=>e.preventDefault());b.onclick=()=>{fn(b);};$('#toolbar').append(b)});
