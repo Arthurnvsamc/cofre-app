@@ -270,6 +270,8 @@ dialog::backdrop{background:#0006}
 #btnStar.on{color:#f5b301}
 #btnStar.on svg{fill:currentColor}
 .row.drop-target{background:var(--accent-soft);outline:2px dashed var(--accent);outline-offset:-2px;color:var(--fg)}
+.row.drop-before{box-shadow:0 -2px 0 0 var(--accent)!important}
+.row.drop-after{box-shadow:0 2px 0 0 var(--accent)!important}
 #tree.drop-root{outline:2px dashed var(--accent);outline-offset:-4px;border-radius:10px}
 .row.dragging{opacity:.4}
 #menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
@@ -301,6 +303,7 @@ dialog::backdrop{background:#0006}
       <button class="btn primary" id="btnNew" title="Nova nota"><span data-ic="plus"></span>Nota</button>
       <button class="btn" id="btnFolder" title="Nova pasta" data-ic="folderPlus"></button>
       <button class="btn" id="btnFoldAll" title="Recolher todas as pastas" data-ic="foldIn"></button>
+      <button class="btn" id="btnSort" title="Ordenar" data-ic="sort"></button>
       <button class="btn" id="btnDaily" title="Nota do dia" data-ic="calendar"></button>
     </div>
     <div class="search"><input id="q" type="search" placeholder="Buscar notas ou #tag" autocomplete="off"></div>
@@ -390,6 +393,7 @@ const I={
   plus:'M12 5v14M5 12h14',
   folderPlus:'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v6M9 14h6',
   foldIn:'M7 20l5-5 5 5M7 4l5 5 5-5',
+  sort:'M3 6h11M3 12h8M3 18h5M17 4v16M14 17l3 3 3-3',
   foldOut:'M7 15l5 5 5-5M7 9l5-5 5 5',
   folder:'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   calendar:'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM16 2v4M8 2v4M3 10h18',
@@ -1055,7 +1059,7 @@ function showEmpty(){current=null;document.body.classList.add('nofile');document
 function openFile(path,{focus=false}={}){
   flushSave();
   const r=files.get(path);if(!r||r.deleted)return;
-  current=path;LS.set('last',path);selFolder=dirName(path);
+  current=path;LS.set('last',path);selFolder=dirName(path);touchUsage(path);
   document.body.classList.remove('nofile','side-open');
   const text=r.kind==='text',note=text&&isNote(path);
   document.body.classList.toggle('viewer',!text);
@@ -1079,7 +1083,7 @@ async function flushSave(){
   if(!dirtyEditor||!current)return;
   dirtyEditor=false;
   const r=files.get(current);if(!r||r.kind!=='text')return;
-  await writeFile(current,ed.value);
+  await writeFile(current,ed.value);touchUsage(current);
 }
 
 /* ---------- pré-visualização ---------- */
@@ -1340,6 +1344,56 @@ function buildTree(){
   return root;
 }
 // nota/pasta dentro de pasta colorida: recua o fundo para dar lugar à linha tracejada
+/* ---------- ordem da barra lateral: personalizada (arrastar), A–Z ou mais recentes ---------- */
+// A ordem personalizada e o modo ficam em .cofre/meta.json (valem em todos os aparelhos e no relógio).
+// "Mais recentes" usa o histórico de uso deste aparelho.
+const SORTS={custom:'Personalizada (arrastar)',alpha:'A–Z',recent:'Mais recentes'};
+const FAVK='★';
+function sortMode(){const m=meta.sort&&meta.sort.mode;return SORTS[m]?m:'custom'}
+function setSortMode(m){meta.sort={mode:m,t:Date.now()};saveMeta();renderTree();toast('Ordem: '+SORTS[m])}
+let usage=LS.get('usage',{})||{};
+function touchUsage(p){if(!p)return;usage[p]=Date.now();LS.set('usage',usage)}
+function orderList(parent){const e=meta.order&&meta.order[parent];return e&&Array.isArray(e.list)?e.list.slice():[]}
+function setOrderList(parent,list){meta.order=meta.order||{};meta.order[parent]={list,t:Date.now()};saveMeta()}
+function folderUsageMap(){const m={};for(const p in usage){let d=dirName(p);while(d){if(!(m[d]>=usage[p]))m[d]=usage[p];d=dirName(d)}}return m}
+// items: [{type:'d'|'f', name, k, path}]
+function sortItems(parent,items,fu){
+  const mode=sortMode();
+  const dirsFirst=(a,b)=>a.type===b.type?0:a.type==='d'?-1:1;
+  const alpha=(a,b)=>dirsFirst(a,b)||coll.compare(a.name,b.name);
+  if(mode==='alpha')return items.sort(alpha);
+  if(mode==='recent'){const rec=it=>it.type==='d'?((fu||{})[it.path]||0):(usage[it.path]||0);return items.sort((a,b)=>dirsFirst(a,b)||rec(b)-rec(a)||coll.compare(a.name,b.name))}
+  const pos=new Map(orderList(parent).map((k,i)=>[k,i]));
+  return items.sort((a,b)=>{const pa=pos.get(a.k),pb=pos.get(b.k);if(pa!=null&&pb!=null)return pa-pb;if(pa!=null)return -1;if(pb!=null)return 1;return alpha(a,b)});
+}
+function nodeAt(tree,path){let n=tree;if(!path)return n;for(const seg of path.split('/')){n=n.dirs.get(seg);if(!n)return null}return n}
+function itemsOf(node){
+  return [...[...node.dirs.values()].map(d=>({type:'d',name:baseName(d.path),k:'d:'+baseName(d.path),path:d.path,node:d})),
+    ...node.files.map(p=>({type:'f',name:isNote(p)?noteName(p):baseName(p),k:'f:'+baseName(p),path:p}))];
+}
+function favPaths(){return Object.keys(meta.fav).filter(p=>isFav(p)&&exists(p))}
+function sortedFavs(){
+  const items=favPaths().map(p=>({type:'f',name:isNote(p)?noteName(p):baseName(p),k:'f:'+p,path:p}));
+  return sortItems(FAVK,items).map(i=>i.path);
+}
+function childKeysInOrder(parent){
+  if(parent===FAVK)return sortedFavs().map(p=>'f:'+p);
+  const n=nodeAt(buildTree(),parent);return n?sortItems(parent,itemsOf(n),folderUsageMap()).map(i=>i.k):[];
+}
+// "↑ Subir" / "↓ Descer" (menu do botão direito / segurar o dedo)
+function moveStep(path,isFolder,dir){
+  const parent=dirName(path),k=(isFolder?'d:':'f:')+baseName(path);
+  const keys=childKeysInOrder(parent);const i=keys.indexOf(k),j=i+dir;
+  if(i<0||j<0||j>=keys.length)return;
+  [keys[i],keys[j]]=[keys[j],keys[i]];
+  if(sortMode()!=='custom')meta.sort={mode:'custom',t:Date.now()};
+  setOrderList(parent,keys);renderTree();
+}
+function sortMenu(btn){
+  const m=sortMode();
+  showMenu(btn,[{header:'Ordenar notas e pastas'},...Object.keys(SORTS).map(k=>({label:(m===k?'✓ ':'   ')+SORTS[k],fn:()=>setSortMode(k)}))]);
+}
+
 function inhStyle(row,depth,color,base){
   const gx=depth*14,m=gx+8;
   row.classList.add('inh');row.style.setProperty('--rc',color);
@@ -1348,10 +1402,13 @@ function inhStyle(row,depth,color,base){
 function renderTree(){
   if($('#q').value.trim())return renderSearch();
   const frag=document.createDocumentFragment();
+  const custom=sortMode()==='custom';
+  const fu=folderUsageMap();
   const fileRow=(p,depth,inh,inFav)=>{
     const r=files.get(p);
     const row=document.createElement('div');row.className='row file'+(p===current?' active':'');row.style.paddingLeft=(22+depth*14)+'px';
-    row.dataset.path=p;row.draggable=canDrag&&!inFav;
+    row.dataset.path=p;row.draggable=canDrag&&(!inFav||custom);
+    row.dataset.parent=inFav?FAVK:dirName(p);row.dataset.k=inFav?'f:'+p:'f:'+baseName(p);if(inFav)row.dataset.fav='1';
     const c=colorOf(p);
     if(c){row.classList.add('colored');row.style.setProperty('--rc',c)}else if(inh)inhStyle(row,depth,inh,22)
     const sub=inFav&&dirName(p)?`<small style="color:var(--fg3);flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(dirName(p))}</small>`:'';
@@ -1360,7 +1417,7 @@ function renderTree(){
     bindContext(row,at=>fileMenu(at,p));
     return row;
   };
-  const favs=Object.keys(meta.fav).filter(p=>isFav(p)&&exists(p)).sort((a,b)=>coll.compare(baseName(a),baseName(b)));
+  const favs=sortedFavs();
   if(favs.length){
     const favOpen=!collapsed.has('\u0000fav');
     const h=document.createElement('div');h.className='sec-h';h.innerHTML=`<span class="chev${favOpen?' open':''}">${ic('chev')}</span><span style="color:#f5b301">★</span> Favoritos`;
@@ -1370,10 +1427,11 @@ function renderTree(){
     const h2=document.createElement('div');h2.className='sec-h';h2.style.cursor='default';h2.textContent='Notas';frag.append(h2);
   }
   const walk=(node,depth,inh)=>{
-    for(const d of [...node.dirs.values()].sort((a,b)=>coll.compare(baseName(a.path),baseName(b.path)))){
-      const open=!collapsed.has(d.path);
+    for(const it of sortItems(node.path,itemsOf(node),fu)){
+      if(it.type==='f'){frag.append(fileRow(it.path,depth,inh,false));continue}
+      const d=it.node,open=!collapsed.has(d.path);
       const row=document.createElement('div');row.className='row folder'+(selFolder===d.path?' sel':'');row.style.paddingLeft=(6+depth*14)+'px';
-      row.dataset.path=d.path;row.draggable=canDrag;
+      row.dataset.path=d.path;row.draggable=canDrag;row.dataset.parent=node.path;row.dataset.k=it.k;
       const fc=colorOf(d.path);
       if(fc){row.classList.add('colored');row.style.setProperty('--rc',fc)}else if(inh)inhStyle(row,depth,inh,6)
       row.innerHTML=`<span class="chev${open?' open':''}">${ic('chev')}</span>${ic('folder')}<span class="nm">${esc(baseName(d.path))}</span><button class="icon mini" title="Opções da pasta">${ic('more')}</button>`;
@@ -1385,11 +1443,11 @@ function renderTree(){
       bindContext(row,at=>folderMenu(at,d.path));
       frag.append(row);if(open)walk(d,depth+1,fc||inh);
     }
-    for(const p of node.files.sort((a,b)=>coll.compare(baseName(a),baseName(b))))frag.append(fileRow(p,depth,inh,false));
   };
   walk(buildTree(),0,'');
   if(!frag.childNodes.length){const d=document.createElement('div');d.className='empty-list';d.textContent='Nenhuma nota ainda.';frag.append(d)}
   $('#tree').replaceChildren(frag);renderTags();updateStatus();updateStar();updateFoldAllBtn();
+  const sb=$('#btnSort');if(sb)sb.title='Ordenar: '+SORTS[sortMode()];
 }
 function renderSearch(){
   const q=$('#q').value.trim();let res=[];
@@ -1414,30 +1472,63 @@ function renderSearch(){
 }
 
 /* ---------- arrastar e soltar na barra lateral ---------- */
-const canDrag=matchMedia('(pointer:fine)').matches; // no celular, segure o dedo e use "Mover para…"
+// Personalizada: em cima/embaixo de um item = muda a posição; no meio de uma pasta = entra nela.
+// A–Z / Mais recentes: soltar numa pasta = entra nela.
+const canDrag=matchMedia('(pointer:fine)').matches; // no celular: segure o dedo → "Mover para…", "↑ Subir", "↓ Descer"
 let dragSrc=null,dragHover=null,dragHoverT=null;
 const linkFor=p=>isNote(p)?`[[${noteName(p)}]]`:isImage(p)?`![[${baseName(p)}]]`:`[[${baseName(p)}]]`;
-function dropDest(target){
-  const row=target.closest&&target.closest('#tree .row');
-  if(row&&row.classList.contains('folder'))return row.dataset.path;
-  if(row&&row.classList.contains('file'))return dirName(row.dataset.path);
-  return '';
+function dropInfo(e){
+  const row=e.target.closest&&e.target.closest('#tree .row');
+  if(!row)return {zone:'into',dest:''};
+  const isFolder=row.classList.contains('folder'),fav=row.dataset.fav==='1';
+  if(sortMode()==='custom'){
+    const r=row.getBoundingClientRect(),y=(e.clientY-r.top)/r.height;
+    if(isFolder&&y>0.3&&y<0.7)return {zone:'into',dest:row.dataset.path,row};
+    return {zone:y<0.5?'before':'after',row,parent:row.dataset.parent,k:row.dataset.k,fav};
+  }
+  if(fav)return null;
+  return {zone:'into',dest:isFolder?row.dataset.path:dirName(row.dataset.path),row};
 }
-function canDropInto(dest){
-  if(!dragSrc)return false;
-  if(dirName(dragSrc.path)===dest)return false;
-  if(dragSrc.type==='folder')return dest!==dragSrc.path&&!dest.startsWith(dragSrc.path+'/');
+function validDrop(info){
+  const s=dragSrc;if(!info||!s)return false;
+  if(info.zone==='into'){
+    if(dirName(s.path)===info.dest)return false;
+    if(s.type==='folder')return info.dest!==s.path&&!info.dest.startsWith(s.path+'/');
+    return true;
+  }
+  if(info.fav)return s.fav; // reordena favoritos entre si
+  const sk=(s.type==='folder'?'d:':'f:')+baseName(s.path);
+  if(info.parent===dirName(s.path)&&info.k===sk)return false;
+  if(s.type==='folder'&&(info.parent===s.path||info.parent.startsWith(s.path+'/')))return false;
   return true;
 }
 function clearDropMarks(){
-  document.querySelectorAll('#tree .drop-target').forEach(el=>el.classList.remove('drop-target'));
+  document.querySelectorAll('#tree .drop-target,#tree .drop-before,#tree .drop-after').forEach(el=>el.classList.remove('drop-target','drop-before','drop-after'));
   $('#tree').classList.remove('drop-root');
+}
+async function reorderTo(src,info){
+  if(info.fav){
+    const keys=childKeysInOrder(FAVK).filter(k=>k!=='f:'+src.path);
+    let i=keys.indexOf(info.k);if(i<0)i=keys.length;else if(info.zone==='after')i++;
+    keys.splice(i,0,'f:'+src.path);setOrderList(FAVK,keys);renderTree();return;
+  }
+  const parent=info.parent;let path=src.path;
+  if(dirName(path)!==parent){ // estava em outra pasta: move primeiro
+    if(src.type==='file'){await movePath(path,parent);path=joinPath(parent,baseName(path));if(!exists(path))return}
+    else{const np=joinPath(parent,baseName(path));await relocateFolder(path,np);if(!live().some(r=>r.path.startsWith(np+'/'))&&!folders.has(np))return;path=np}
+  }
+  const sk=(src.type==='folder'?'d:':'f:')+baseName(path);
+  const keys=childKeysInOrder(parent).filter(k=>k!==sk);
+  let i=keys.indexOf(info.k);if(i<0)i=keys.length;else if(info.zone==='after')i++;
+  keys.splice(i,0,sk);
+  if(sortMode()!=='custom')meta.sort={mode:'custom',t:Date.now()};
+  setOrderList(parent,keys);renderTree();
 }
 (function setupTreeDnD(){
   const tree=$('#tree');
   tree.addEventListener('dragstart',e=>{
     const row=e.target.closest('.row');if(!row)return;
-    dragSrc={type:row.classList.contains('folder')?'folder':'file',path:row.dataset.path};
+    dragSrc={type:row.classList.contains('folder')?'folder':'file',path:row.dataset.path,fav:row.dataset.fav==='1'};
     e.dataTransfer.effectAllowed='copyMove';
     e.dataTransfer.setData('application/x-cofre',dragSrc.path);
     if(dragSrc.type==='file')e.dataTransfer.setData('text/plain',linkFor(dragSrc.path)); // soltar no editor cria o link
@@ -1445,27 +1536,31 @@ function clearDropMarks(){
   });
   tree.addEventListener('dragover',e=>{
     if(!dragSrc)return;
-    const dest=dropDest(e.target);
+    const info=dropInfo(e);
     clearDropMarks();
-    if(!canDropInto(dest))return;
+    if(!validDrop(info))return;
     e.preventDefault();e.dataTransfer.dropEffect='move';
-    if(dest){const row=tree.querySelector(`.row.folder[data-path="${CSS.escape(dest)}"]`);row&&row.classList.add('drop-target')}
+    if(info.zone==='before'||info.zone==='after')info.row.classList.add('drop-'+info.zone);
+    else if(info.dest){const row=tree.querySelector(`.row.folder[data-path="${CSS.escape(info.dest)}"]`);row&&row.classList.add('drop-target')}
     else tree.classList.add('drop-root');
     // abre a pasta fechada depois de um tempinho em cima dela
-    if(dest!==dragHover){
-      dragHover=dest;clearTimeout(dragHoverT);
-      if(dest&&collapsed.has(dest))dragHoverT=setTimeout(()=>{collapsed.delete(dest);LS.set('collapsed',[...collapsed]);renderTree()},700);
+    const hov=info.zone==='into'?info.dest:'';
+    if(hov!==dragHover){
+      dragHover=hov;clearTimeout(dragHoverT);
+      if(hov&&collapsed.has(hov))dragHoverT=setTimeout(()=>{collapsed.delete(hov);LS.set('collapsed',[...collapsed]);renderTree()},700);
     }
   });
   tree.addEventListener('dragleave',e=>{if(!tree.contains(e.relatedTarget)){clearDropMarks();dragHover=null;clearTimeout(dragHoverT)}});
   tree.addEventListener('drop',async e=>{
     if(!dragSrc)return;
     e.preventDefault();
-    const dest=dropDest(e.target),src=dragSrc;
+    const info=dropInfo(e),src=dragSrc;
+    const ok=validDrop(info);
     dragSrc=null;dragHover=null;clearTimeout(dragHoverT);clearDropMarks();
-    if(dirName(src.path)===dest)return;
-    if(src.type==='file')await movePath(src.path,dest);
-    else await relocateFolder(src.path,joinPath(dest,baseName(src.path)));
+    if(!ok)return;
+    if(info.zone==='before'||info.zone==='after'){await reorderTo(src,info);return}
+    if(src.type==='file')await movePath(src.path,info.dest);
+    else await relocateFolder(src.path,joinPath(info.dest,baseName(src.path)));
   });
   const end=()=>{dragSrc=null;dragHover=null;clearTimeout(dragHoverT);clearDropMarks();document.querySelectorAll('#tree .dragging').forEach(el=>el.classList.remove('dragging'))};
   document.addEventListener('dragend',end);
@@ -1482,13 +1577,14 @@ $('#q').addEventListener('input',()=>renderTree());
 
 /* ---------- favoritos e cores das notas (arquivo .cofre/meta.json, sincronizado) ---------- */
 const NOTE_COLORS=[['','Sem cor'],['#e5484d','Vermelho'],['#f76b15','Laranja'],['#ffc53d','Amarelo'],['#30a46c','Verde'],['#12a594','Verde-água'],['#0090ff','Azul'],['#8e4ec6','Roxo'],['#d6409f','Rosa'],['#8b8d98','Cinza']];
-let meta={fav:{},color:{}};
-function normMeta(m){return {fav:(m&&m.fav)||{},color:(m&&m.color)||{},accent:(m&&m.accent)||null}}
+let meta={fav:{},color:{},order:{}};
+function normMeta(m){return {fav:(m&&m.fav)||{},color:(m&&m.color)||{},order:(m&&m.order)||{},accent:(m&&m.accent)||null,sort:(m&&m.sort)||null}}
 function loadMeta(){const r=files.get(META);try{meta=normMeta(r&&!r.deleted?JSON.parse(r.content):{})}catch{meta=normMeta({})}applyAccent(meta.accent&&meta.accent.c)}
 // junta dois arquivos de meta: vale a alteração mais recente de cada nota
 function mergeMeta(a,b){
-  a=normMeta(a);b=normMeta(b);const out={fav:{},color:{},accent:!a.accent?b.accent:!b.accent?a.accent:((b.accent.t||0)>(a.accent.t||0)?b.accent:a.accent)};
-  for(const k of ['fav','color'])for(const key of new Set([...Object.keys(a[k]),...Object.keys(b[k])])){
+  a=normMeta(a);b=normMeta(b);const newer=(x,y)=>!x?y:!y?x:((y.t||0)>(x.t||0)?y:x);
+  const out={fav:{},color:{},order:{},accent:newer(a.accent,b.accent),sort:newer(a.sort,b.sort)};
+  for(const k of ['fav','color','order'])for(const key of new Set([...Object.keys(a[k]),...Object.keys(b[k])])){
     const x=a[k][key],y=b[k][key];out[k][key]=!x?y:!y?x:((y.t||0)>(x.t||0)?y:x);
   }
   return out;
@@ -1499,6 +1595,7 @@ function saveMeta(){
   const old=Date.now()-60*864e5;
   for(const key of Object.keys(meta.fav))if(!meta.fav[key].on&&(meta.fav[key].t||0)<old)delete meta.fav[key];
   for(const key of Object.keys(meta.color))if(!meta.color[key].c&&(meta.color[key].t||0)<old)delete meta.color[key];
+  for(const key of Object.keys(meta.order||{}))if(!(meta.order[key].list||[]).length&&(meta.order[key].t||0)<old)delete meta.order[key];
   clearTimeout(metaT);metaT=setTimeout(()=>writeFile(META,JSON.stringify(meta,null,1)),300);
 }
 const isFav=p=>!!(meta.fav[p]&&meta.fav[p].on);
@@ -1512,6 +1609,21 @@ function moveMeta(from,to){
     const e=meta[k][key];if(k==='fav'?!e.on:!e.c)continue;
     meta[k][to+key.slice(from.length)]={...e,t:now};meta[k][key]=k==='fav'?{on:false,t:now}:{c:'',t:now};changed=true;
   }
+  // ordem personalizada: a posição vai junto ao renomear; ao mudar de pasta, sai da lista antiga
+  const isFile=exists(to),pf=dirName(from),pt=dirName(to);
+  const kF=(isFile?'f:':'d:')+baseName(from),kT=(isFile?'f:':'d:')+baseName(to);
+  const lf=orderList(pf);
+  if(lf.includes(kF)){meta.order[pf]={list:pf===pt?lf.map(k=>k===kF?kT:k):lf.filter(k=>k!==kF),t:now};changed=true}
+  for(const key of Object.keys(meta.order||{})){ // ordem dentro de pastas renomeadas/movidas
+    if(key!==from&&!key.startsWith(from+'/'))continue;
+    const e=meta.order[key];if(!(e.list||[]).length)continue;
+    meta.order[to+key.slice(from.length)]={list:e.list.slice(),t:now};meta.order[key]={list:[],t:now};changed=true;
+  }
+  const fl=orderList(FAVK);
+  if(fl.length){const nl=fl.map(k=>{const q=k.slice(2);return q===from||q.startsWith(from+'/')?'f:'+to+q.slice(from.length):k});
+    if(nl.join('\n')!==fl.join('\n')){meta.order[FAVK]={list:nl,t:now};changed=true}}
+  let u=false;for(const q of Object.keys(usage))if(q===from||q.startsWith(from+'/')){usage[to+q.slice(from.length)]=usage[q];delete usage[q];u=true}
+  if(u)LS.set('usage',usage);
   if(changed)saveMeta();
 }
 function clearMeta(p){
@@ -1665,6 +1777,8 @@ function fileMenu(at,p){
     {label:'Renomear…',fn:()=>{const old=isNote(p)?noteName(p):baseName(p);const n=prompt('Novo nome:',old);if(n!=null)renamePath(p,n)}},
     {label:isFav(p)?'★ Remover dos favoritos':'☆ Favoritar',fn:()=>setFav(p,!isFav(p))},
     {label:'Mover para…',fn:()=>movePicker(at,p,false)},
+    sortMode()==='custom'&&{label:'↑ Subir na lista',fn:()=>moveStep(p,false,-1)},
+    sortMode()==='custom'&&{label:'↓ Descer na lista',fn:()=>moveStep(p,false,1)},
     {label:'Duplicar',fn:()=>dupPath(p)},
     {header:'Cor na barra lateral'},
     {swatches:NOTE_COLORS,current:colorOf(p),fn:c=>setColor(p,c)},
@@ -1681,6 +1795,8 @@ function folderMenu(at,path){
     {label:'Nova subpasta',fn:()=>newFolder(path)},
     {label:'Renomear pasta…',fn:()=>renameFolder(path)},
     {label:'Mover para…',fn:()=>movePicker(at,path,true)},
+    sortMode()==='custom'&&{label:'↑ Subir na lista',fn:()=>moveStep(path,true,-1)},
+    sortMode()==='custom'&&{label:'↓ Descer na lista',fn:()=>moveStep(path,true,1)},
     {header:'Cor da pasta'},
     {swatches:NOTE_COLORS,current:colorOf(path),fn:c=>setColor(path,c)},
     '-',
@@ -2098,6 +2214,7 @@ function updateFoldAllBtn(){
   b.innerHTML=ic(anyOpen?'foldIn':'foldOut');b.title=anyOpen?'Recolher todas as pastas':'Expandir todas as pastas';
   b.style.display=fs.length?'':'none';
 }
+$('#btnSort').onclick=e=>sortMenu(e.currentTarget);
 $('#btnFoldAll').onclick=()=>{
   const fs=folderPaths();const anyOpen=fs.some(f=>!collapsed.has(f));
   if(anyOpen)fs.forEach(f=>collapsed.add(f));else fs.forEach(f=>collapsed.delete(f));
