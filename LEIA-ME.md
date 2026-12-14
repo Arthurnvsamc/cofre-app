@@ -8,6 +8,8 @@
 - **Checklists** que você marca com um toque no modo leitura. O Enter continua a lista e o Ctrl+Enter marca a tarefa
 - **Tabelas/planilhas** com editor em grade e fórmulas (`=SOMA(D1:D5)`, `=B1*C1`, `=MEDIA()`, `=MIN()`, `=MAX()`, `=CONT()`, `=ARRED()`, `=SE()`)
 - **Imagens**: dá para colar (Ctrl+V), arrastar ou usar a câmera do celular. Fotos grandes são reduzidas automaticamente
+- **Anexos** de qualquer tipo (PDF, .txt, .json, planilhas…) pelo botão 📎 ou arrastando. Aparecem na nota como um cartão com nome e tamanho; ao tocar, abrem no app, com botões Abrir, Baixar e Voltar para a nota. Limite de 45 MB por arquivo
+- **Largura e alinhamento** (menu ⋯ ou botão na barra): texto com margens ou ocupando a tela toda; alinhado à esquerda, ao centro, à direita ou justificado. Cada aparelho guarda a sua escolha
 - Links `[[Nota]]`, imagens `![[foto.png]]`, notas embutidas `![[Outra nota]]`, `#tags`, `==destaque==`, callouts `> [!tip]` e seção "Mencionado em" (backlinks)
 - Pastas, busca no conteúdo, busca por `#tag`, **Ctrl+O** para abrir ou criar notas rapidamente, nota do dia
 - Ao renomear uma nota, os links para ela são atualizados

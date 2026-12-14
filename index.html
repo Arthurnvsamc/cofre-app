@@ -129,6 +129,13 @@ body.mode-read #toolbar,body.viewer #toolbar,body.nofile #toolbar{display:none}
 #ed .cm-editor{flex:1;height:100%;outline:none;background:var(--bg);color:var(--fg)}
 #ed .cm-scroller{font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif;overflow:auto}
 #ed .cm-content{max-width:760px;margin:0 auto;padding:22px 18px 40vh;caret-color:var(--accent)}
+body.wide #ed .cm-content{max-width:none;padding-left:10px;padding-right:10px}
+body.wide #pv{padding-left:24px;padding-right:24px}
+body.wide #pv .md{max-width:none}
+body.align-center #ed .cm-line,body.align-center #pv .md :is(p,li,h1,h2,h3,h4,h5,h6,blockquote){text-align:center}
+body.align-right #ed .cm-line,body.align-right #pv .md :is(p,li,h1,h2,h3,h4,h5,h6,blockquote){text-align:right}
+body.align-justify #ed .cm-line,body.align-justify #pv .md :is(p,li,blockquote){text-align:justify;hyphens:auto;-webkit-hyphens:auto}
+body:is(.align-center,.align-right,.align-justify) #ed .cm-line:is(.lp-codeblock,.lp-fm){text-align:left}
 #ed .cm-line{padding:0 2px}
 #ed .cm-cursor{border-left:2px solid var(--accent)}
 #ed .cm-selectionBackground,#ed .cm-focused .cm-selectionBackground,#ed .cm-content ::selection{background:var(--accent-soft)!important}
@@ -178,7 +185,13 @@ body.mode-read #toolbar,body.viewer #toolbar,body.nofile #toolbar{display:none}
 .lp-table .tedit{display:block;margin:4px 0 0}
 .lp-embed{border-left:3px solid var(--line);padding:.35em 0 .35em 14px;margin:0}
 .lp-embed>:last-child{margin-bottom:0}.lp-embed>.et+*{margin-top:.2em}
-.lp-file{color:var(--accent);cursor:pointer}
+.lp-file,.md a.filelink{display:inline-flex;align-items:center;gap:8px;max-width:100%;padding:6px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg2);color:var(--fg);cursor:pointer;text-decoration:none;vertical-align:middle;line-height:1.3}
+.lp-file:hover,.md a.filelink:hover{border-color:var(--accent)}
+.lp-file .fn,.md a.filelink .fn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.lp-file small,.md a.filelink small{color:var(--fg3);flex:none}
+.viewer-wrap .vbar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.viewer-wrap .vinfo{color:var(--fg2);font-size:14px;text-align:center}
+.viewer-wrap .vbig{font-size:56px;line-height:1}
 /* tópicos recolhíveis */
 #ed .cm-line{position:relative}
 .lp-fold{position:absolute;left:-22px;top:.15em;width:20px;height:1.3em;display:grid;place-items:center;cursor:pointer;color:var(--fg3);opacity:0;transition:opacity .12s;border-radius:4px}
@@ -336,6 +349,7 @@ dialog::backdrop{background:#0006}
   body.side-open #scrim{display:block;position:fixed;inset:0;background:#0005;z-index:25}
   .only-wide{display:none!important}
   #ed,#pv{padding-left:16px;padding-right:16px}
+  body.wide #ed,body.wide #pv{padding-left:4px;padding-right:4px}
   .row{min-height:38px}
 }
 </style>
@@ -402,6 +416,7 @@ try{const t=(JSON.parse(localStorage.getItem('cofre.settings')||'{}')||{}).theme
 </div>
 
 <input type="file" id="fileImg" accept="image/*" multiple hidden>
+<input type="file" id="fileAny" multiple hidden>
 <input type="file" id="fileImport" multiple hidden>
 <input type="file" id="dirImport" webkitdirectory multiple hidden>
 
@@ -481,6 +496,8 @@ const I={
   table:'M3 4h18v16H3zM3 10h18M3 15h18M9 4v16',
   check:'M3 5h6v6H3zM4.5 8l1.5 1.5L8.5 6.5M13 8h8M3 15h6v6H3zM13 18h8',
   undo:'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
+  alignJ:'M4 6h16M4 10h16M4 14h16M4 18h16',
+  clip:'M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9',
   redo:'M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3',
   indent:'M3 5h18M11 10h10M11 14h10M3 19h18M3 9l4 3-4 3',
   outdent:'M3 5h18M11 10h10M11 14h10M3 19h18M7 9l-4 3 4 3',
@@ -613,7 +630,7 @@ marked.use({gfm:true,breaks:true,
         if(isAudio(p)) return `<audio controls data-file="${esc(p)}"></audio>`;
         if(isVideo(p)) return `<video controls data-file="${esc(p)}"></video>`;
         if(isNote(p)) return `<div class="embed" data-embed="${esc(p)}"></div>`;
-        return `<a data-file="${esc(p)}" class="filelink">📎 ${esc(baseName(p))}</a>`;
+        return `<a data-file="${esc(p)}" class="filelink"><span class="fi">${fileIcon(p)}</span><span class="fn">${esc(baseName(p))}</span><small>${fmtSize(fileSize(p))}</small></a>`;
       }
       return `<a class="wikilink${p?'':' missing'}" data-note="${esc(t.target)}">${esc(t.alias||t.target)}</a>`;
     }},
@@ -849,8 +866,9 @@ function wFile(path){
   return W('file'+path+(r&&r.sha),view=>{
     const u=fileURL(path);let el;
     if(isAudio(path)||isVideo(path)){el=document.createElement(isAudio(path)?'audio':'video');el.controls=true;el.src=u;el.className='lp-block';if(isVideo(path))el.style.maxWidth='100%'}
-    else{el=document.createElement('span');el.className='lp-file';el.textContent='📎 '+baseName(path);
-      el.addEventListener('mousedown',e=>{e.preventDefault();window.open(u,'_blank','noopener')})}
+    else{el=document.createElement('span');el.className='lp-file';el.title='Abrir';
+      el.innerHTML=`<span class="fi">${fileIcon(path)}</span><span class="fn">${esc(baseName(path))}</span><small>${fmtSize(fileSize(path))}</small>`;
+      el.addEventListener('mousedown',e=>{e.preventDefault();openAttachment(path)})}
     return el;
   });
 }
@@ -934,8 +952,9 @@ function docFrontmatterEnd(doc){
 }
 
 // Monta a "maquiagem" do texto: esconde **, #, [[ ]] etc. fora do trecho onde está o cursor.
+let edFocused=false;
 function buildLP(state){
-  const doc=state.doc,ranges=state.selection.ranges;
+  const doc=state.doc,ranges=edFocused?state.selection.ranges:[];
   const touch=(a,b)=>ranges.some(r=>r.empty?(r.from>=a&&r.from<=b):((r.from>=a&&r.from<=b)||(r.to>=a&&r.to<=b)));
   const lineActive=pos=>{const l=doc.lineAt(pos);return touch(l.from,l.to)};
   const out=[],repl=[];
@@ -1182,7 +1201,9 @@ function edExtensions(){
     lpCompartment.of(effMode()==='live'?livePreview:[]),
     CM.codeFolding({placeholderDOM:(view,onclick)=>{const s=document.createElement('span');s.className='lp-folded';s.textContent='…';s.title='Expandir';s.onclick=onclick;return s}}),
     CM.EditorView.updateListener.of(onEditorUpdate),
-    CM.EditorView.domEventHandlers({mousedown:onEdMouseDown,paste:onEdPaste,blur:()=>{flushSave()},
+    CM.EditorView.domEventHandlers({mousedown:onEdMouseDown,paste:onEdPaste,
+      focus:(e,v)=>{edFocused=true;if(!lpFrozen())setTimeout(()=>{if(edFocused&&!lpFrozen())v.dispatch({effects:lpRefresh.of(null)})},0);return false},
+      blur:(e,v)=>{edFocused=false;flushSave();setTimeout(()=>{if(!edFocused)v.dispatch({effects:lpRefresh.of(null)})},0);return false},
       keydown:()=>{if(lpFrozen()){clearTimeout(unfreezeT);view.dispatch({effects:lpFreeze.of(false)})}return false}}),
   ];
 }
@@ -1234,6 +1255,8 @@ const ed={
 };
 
 function showEmpty(){current=null;document.body.classList.add('nofile');document.body.classList.remove('viewer','plain');renderTree();updateStar()}
+let backNote=null;
+function openAttachment(path){if(current&&isNote(current))backNote=current;openFile(path)}
 function openFile(path,{focus=false}={}){
   flushSave();
   const r=files.get(path);if(!r||r.deleted)return;
@@ -1271,12 +1294,16 @@ function renderPreview(){
   const r=files.get(current);if(!r||r.deleted)return;
   if(r.kind!=='text'){
     const u=fileURL(current),n=esc(baseName(current));let h;
+    const info=`<div class="vinfo">${fileIcon(current)} ${n} · ${fmtSize(fileSize(current))}</div>`;
     if(isImage(current))h=`<img src="${u}" alt="${n}">`;
     else if(isAudio(current))h=`<audio controls src="${u}"></audio>`;
     else if(isVideo(current))h=`<video controls src="${u}"></video>`;
-    else if(/\.pdf$/i.test(current))h=`<iframe src="${u}"></iframe>`;
-    else h=`<p>Pré-visualização indisponível.</p>`;
-    pv.innerHTML=`<div class="viewer-wrap">${h}<a class="btn" href="${u}" download="${n}">Baixar ${n}</a></div>`;
+    // o Chrome do Android não mostra PDF dentro da página: lá ele abre no leitor de PDF do celular
+    else if(/\.pdf$/i.test(current)&&!/Android/i.test(navigator.userAgent))h=`<iframe src="${u}" title="${n}"></iframe>`;
+    else h=`<div class="vbig">${fileIcon(current)}</div>`;
+    const back=backNote&&backNote!==current&&exists(backNote)?`<button class="btn" data-back>← Voltar para ${esc(noteName(backNote))}</button>`:'';
+    pv.innerHTML=`<div class="viewer-wrap">${back?`<div class="vbar">${back}</div>`:''}${h}${info}<div class="vbar"><a class="btn primary" href="${u}" target="_blank" rel="noopener">Abrir</a><a class="btn" href="${u}" download="${n}">Baixar</a></div></div>`;
+    const bb=pv.querySelector('[data-back]');if(bb)bb.onclick=()=>openFile(backNote);
     return;
   }
   if(!isNote(current))return;
@@ -1362,6 +1389,7 @@ pv.addEventListener('click',async e=>{
   }
   const te=e.target.closest('.tedit');if(te){openTableEditor(+te.dataset.tidx);return}
   const a=e.target.closest('a');if(!a)return;
+  if(a.classList.contains('filelink')&&a.dataset.file){e.preventDefault();openAttachment(a.dataset.file);return}
   if(a.dataset.tag){e.preventDefault();setSearch('#'+a.dataset.tag);return}
   if(a.dataset.note!==undefined){e.preventDefault();followLink(a.dataset.note)}
 });
@@ -1439,7 +1467,9 @@ async function downscale(file){
     const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));return b&&b.size<file.size?b:file;
   }catch{return file}
 }
+const MAX_ATTACH=45e6; // a API do GitHub não aceita arquivos muito grandes
 async function addAttachment(file){
+  if(file.size>MAX_ATTACH)throw new Error(`"${file.name}" tem ${fmtSize(file.size)}; o limite é ${fmtSize(MAX_ATTACH)}`);
   let blob=file;
   if(/^image\/(png|jpeg|webp|heic|heif)/.test(file.type)&&file.size>1.5e6)blob=await downscale(file);
   let ext=(blob.type.split('/')[1]||'').replace('jpeg','jpg').replace('svg+xml','svg');
@@ -1448,6 +1478,8 @@ async function addAttachment(file){
   let base=file.name&&!/^image\.\w+$/i.test(file.name)?safeName(file.name.replace(/\.[^.]+$/,'')):'';
   if(!base)base='Imagem '+stamp();
   const path=uniquePath(`attachments/${base}.${ext}`);
+  // .txt, .json, .csv… ficam como texto (dá para abrir e editar no app)
+  if(isText(path)&&!isNote(path)&&blob.size<3e6){await writeFile(path,await blob.text());return path}
   await writeFile(path,new Blob([blob],{type:blob.type||mimeOf(path)}),{mime:blob.type||mimeOf(path)});
   return path;
 }
@@ -1460,6 +1492,15 @@ async function insertAttachments(list){
   replaceRange(ed.selectionStart,ed.selectionEnd,links.join('\n'));
   renderTree();
 }
+const fmtSize=n=>n<1024?n+' B':n<1048576?Math.round(n/1024)+' KB':(n/1048576).toFixed(n<1e7?1:0).replace('.',',')+' MB';
+function fileSize(path){const r=files.get(path);if(!r)return 0;return r.kind==='bin'?(r.content.size??r.content.byteLength??0):new Blob([r.content]).size}
+function fileIcon(path){
+  const e=(path.split('.').pop()||'').toLowerCase();
+  if(e==='pdf')return '📕';if(isImage(path))return '🖼️';if(isAudio(path))return '🎵';if(isVideo(path))return '🎬';
+  if(/^(json|csv|tsv|txt|ya?ml|xml)$/.test(e))return '📄';if(/^(xlsx?|ods)$/.test(e))return '📊';if(/^(docx?|odt)$/.test(e))return '📝';if(e==='zip')return '🗜️';
+  return '📎';
+}
+$('#fileAny').onchange=async e=>{await insertAttachments([...e.target.files]);e.target.value=''};
 $('#fileImg').onchange=async e=>{await insertAttachments([...e.target.files]);e.target.value=''};
 
 /* ---------- barra de ferramentas ---------- */
@@ -1480,12 +1521,14 @@ const TB=[
   ['quote','❝','Citação',()=>linePrefix('> ')],
   ['table',ic('table'),'Tabela / planilha',()=>openTableEditor(null)],
   ['image',ic('image'),'Imagem (ou cole/arraste)',()=>$('#fileImg').click()],
+  ['attach',ic('clip'),'Anexar arquivo (PDF, .txt, .json…)',()=>$('#fileAny').click()],
   ['wikilink','[[ ]]','Link para nota',()=>wrap('[[',']]','Nota')],
   ['link','🔗','Link externo',()=>wrap('[','](https://)','texto')],
   ['code','&lt;/&gt;','Código',()=>{const s=ed.value.slice(ed.selectionStart,ed.selectionEnd);s.includes('\n')?wrap('```\n','\n```',''):wrap('`','`','código')}],
   ['tag','#','Tag',()=>wrap('#','','tag')],
   ['callout','ⓘ','Destaque (callout)',()=>insertBlock('> [!note] Título\n> Texto')],
   ['hr','—','Linha divisória',()=>insertBlock('---')],
+  ['layout',ic('alignJ'),'Largura e alinhamento do texto',b=>layoutMenu(b)],
   ['fold','<span style="font-size:13px">▸≡</span>','Tópico recolhível (Ctrl+. recolhe/expande)',()=>insertFoldTopic()],
 ];
 const TB_BY=new Map(TB.map(t=>[t[0],t]));
@@ -2114,7 +2157,28 @@ function movePicker(at,p,isFolder){
     {label:'+ Nova pasta…',fn:()=>{const n=prompt('Nome da nova pasta (use / para subpastas):');if(!n)return;const d=n.split('/').map(safeName).filter(Boolean).join('/');if(!d)return;folders.add(d);LS.set('folders',[...folders]);go(d)}},
   ]);
 }
+/* ---------- largura e alinhamento do texto (guardado neste aparelho) ---------- */
+const ALIGNS=[['left','À esquerda'],['center','Centralizado'],['right','À direita'],['justify','Justificado (alinhado nas duas margens)']];
+let layout=Object.assign({wide:false,align:'left'},LS.get('layout',{}));
+function applyLayout(){
+  document.body.classList.toggle('wide',!!layout.wide);
+  ALIGNS.forEach(([a])=>document.body.classList.toggle('align-'+a,layout.align===a&&a!=='left'));
+  try{view.requestMeasure()}catch(e){}
+}
+function setLayout(k,v){layout[k]=v;LS.set('layout',layout);applyLayout()}
+function layoutMenu(anchor){
+  showMenu(anchor,[
+    {header:'Largura do texto'},
+    {label:(layout.wide?'':'✓ ')+'Normal (margens laterais)',fn:()=>setLayout('wide',false)},
+    {label:(layout.wide?'✓ ':'')+'Larga (ocupa a tela toda)',fn:()=>setLayout('wide',true)},
+    '-',
+    {header:'Alinhamento do texto'},
+    ...ALIGNS.map(([a,l])=>({label:(layout.align===a?'✓ ':'')+l,fn:()=>setLayout('align',a)})),
+  ]);
+}
+applyLayout();
 $('#btnMore').onclick=e=>showMenu(e.currentTarget,[
+  {label:'Largura e alinhamento do texto…',fn:()=>layoutMenu($('#btnMore'))},
   current&&{label:'Mover para…',fn:()=>movePicker($('#btnMore'),current,false)},
   current&&{label:'Duplicar',fn:()=>dupPath(current)},
   current&&{label:'Copiar link  [[ ]]',fn:()=>copyText(linkFor(current))},
