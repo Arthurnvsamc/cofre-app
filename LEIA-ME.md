@@ -11,6 +11,9 @@
 - Links `[[Nota]]`, imagens `![[foto.png]]`, notas embutidas `![[Outra nota]]`, `#tags`, `==destaque==`, callouts `> [!tip]` e seção "Mencionado em" (backlinks)
 - Pastas, busca no conteúdo, busca por `#tag`, **Ctrl+O** para abrir ou criar notas rapidamente, nota do dia
 - Ao renomear uma nota, os links para ela são atualizados
+- Botões de **desfazer/refazer** na barra (úteis no celular, que não tem Ctrl+Z). Cada nota guarda o próprio histórico enquanto o app está aberto, e o que chega pela sincronização não entra no desfazer
+- Botões de **recuo** para a direita e para a esquerda (como Tab e Shift+Tab). Em listas e checklists criam subitens; em texto comum, o texto fica só recuado e não vira bloco de código (código é com ```)
+- **Barra de ferramentas personalizável** (botão no fim da barra ou ⚙ → Personalizar barra): arraste para mudar a ordem e desligue o que não usa. Cada aparelho guarda a sua
 - Funciona offline: as alterações ficam salvas no aparelho e sobem quando a internet volta
 - Conflitos não apagam nada. Se o mesmo arquivo for editado em dois aparelhos sem internet, a sua versão é salva como "(conflito …)"
 

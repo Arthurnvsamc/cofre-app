@@ -93,6 +93,25 @@ body.side-hidden #side{display:none}
 #toolbar::-webkit-scrollbar{display:none}
 #toolbar button{min-width:34px;height:32px;padding:0 8px;color:var(--fg2);flex:none;display:grid;place-items:center;font-size:14px}
 #toolbar button:hover{background:var(--bg3);color:var(--fg)}
+#toolbar .tb-custom{margin-left:auto;color:var(--fg3)}
+#tbList{display:flex;flex-direction:column;gap:2px;user-select:none;-webkit-user-select:none}
+.tbrow{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:8px;background:var(--bg);border:1px solid transparent}
+.tbrow.dragging{background:var(--bg2);border-color:var(--accent);box-shadow:var(--shadow);position:relative;z-index:1}
+.tbrow.off .tbic,.tbrow.off .tbname{opacity:.4}
+.tbrow .grip{touch-action:none;cursor:grab;color:var(--fg3);display:grid;place-items:center;width:30px;height:34px;flex:none}
+.tbrow.dragging .grip{cursor:grabbing}
+.tbrow .tbic{width:34px;height:30px;display:grid;place-items:center;flex:none;color:var(--fg2);font-size:14px}
+.tbrow .tbname{flex:1;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tbrow .mv{width:32px;height:32px;display:grid;place-items:center;color:var(--fg3);flex:none;border-radius:7px}
+.tbrow .mv:hover{background:var(--bg3);color:var(--fg)}
+.tbrow:first-child .mv[data-d="-1"],.tbrow:last-child .mv[data-d="1"]{visibility:hidden}
+.sw-toggle{flex-direction:row!important;flex:none;cursor:pointer}
+.sw-toggle input{position:absolute;opacity:0;pointer-events:none}
+.sw-toggle span{width:38px;height:22px;border-radius:11px;background:var(--line);position:relative;transition:background .15s;display:block}
+.sw-toggle span::after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s;box-shadow:0 1px 2px #0003}
+.sw-toggle input:checked+span{background:var(--accent)}
+.sw-toggle input:checked+span::after{transform:translateX(16px)}
+.sw-toggle input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
 #panes{flex:1;display:flex;min-height:0}
 #ed{flex:1;min-width:0;display:flex}
 #pv{flex:1;overflow:auto;padding:22px max(18px,calc(50% - 380px)) 30vh;min-width:0}
@@ -187,6 +206,8 @@ body.nofile #panes,body.nofile #modes,body.nofile #title{visibility:hidden}
 .md h4{font-size:1.06em}.md h5{font-size:.98em}.md h6{font-size:.92em;color:var(--fg2)}
 .md h1{font-size:1.75em}.md h2{font-size:1.4em}.md h3{font-size:1.17em}
 .md p{margin:.6em 0}
+.md p.indent{margin:0}
+.md p.indent+p:not(.indent){margin-top:0}
 .md a{color:var(--accent);text-decoration:none;cursor:pointer}
 .md a:hover{text-decoration:underline}
 .md a.wikilink.missing{opacity:.6;text-decoration:underline dotted}
@@ -376,6 +397,7 @@ dialog::backdrop{background:#0006}
   <label>Cor de destaque</label>
   <div class="accents" id="accentPick"></div>
   <p class="hint">Vale para todos os aparelhos e para o relógio (quando ele estiver em "Igual ao app web").</p>
+  <div class="rowx"><button type="button" id="btnTbCustom">Personalizar barra de ferramentas</button></div>
   <label>Tema<select name="theme"><option value="auto">Automático (do sistema)</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
   <h4>Importar</h4>
   <div class="rowx"><button type="button" id="btnImpDir">Importar pasta (cofre do Obsidian)</button><button type="button" id="btnImpFiles">Importar arquivos</button></div>
@@ -394,6 +416,13 @@ dialog::backdrop{background:#0006}
   <div class="grid-wrap"><table id="gridEd"></table></div>
   <p class="hint">Fórmulas começam com <b>=</b>: <code>=B1*C1</code>, <code>=SOMA(D1:D5)</code>, <code>=MEDIA(B1:B3)</code>, <code>=MIN()</code>, <code>=MAX()</code>, <code>=CONT()</code>, <code>=ARRED(A1;2)</code>. A linha 1 é a primeira abaixo do cabeçalho. Separe argumentos com <b>;</b></p>
   <div class="dlg-actions"><button value="cancel">Cancelar</button><button value="ok" class="primary">Salvar tabela</button></div>
+</form></dialog>
+
+<dialog id="dlgToolbar"><form method="dialog" class="dlg">
+  <h3>Personalizar barra de ferramentas</h3>
+  <p class="hint">Arraste pela alça <b>⋮⋮</b> (ou use as setas) para mudar a ordem. Desligue o que não usa. Vale só para este aparelho: o celular e o computador podem ter barras diferentes.</p>
+  <div id="tbList"></div>
+  <div class="dlg-actions"><button type="button" id="tbReset">Restaurar padrão</button><button value="ok" class="primary">Pronto</button></div>
 </form></dialog>
 
 <div id="menu" hidden></div>
@@ -428,8 +457,15 @@ const I={
   image:'M3 5h18v14H3zM3 16l5-5 5 5M14 14l2-2 5 5M15.5 8.5h.01',
   table:'M3 4h18v16H3zM3 10h18M3 15h18M9 4v16',
   check:'M3 5h6v6H3zM4.5 8l1.5 1.5L8.5 6.5M13 8h8M3 15h6v6H3zM13 18h8',
+  undo:'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
+  redo:'M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3',
+  indent:'M3 5h18M11 10h10M11 14h10M3 19h18M3 9l4 3-4 3',
+  outdent:'M3 5h18M11 10h10M11 14h10M3 19h18M7 9l-4 3 4 3',
+  grip:'M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01',
+  up:'M6 15l6-6 6 6',
+  down:'M6 9l6 6 6-6',
 };
-const ic=(n,extra='')=>`<svg class="i" viewBox="0 0 24 24" ${n==='more'?'style="stroke-width:3.2"':''}${extra}><path d="${I[n]}"/></svg>`;
+const ic=(n,extra='')=>`<svg class="i" viewBox="0 0 24 24" ${n==='more'||n==='grip'?'style="stroke-width:3.2"':''}${extra}><path d="${I[n]}"/></svg>`;
 let toastT;
 function toast(msg,kind=''){const t=$('#toast');t.textContent=msg;t.className='show '+kind;clearTimeout(toastT);toastT=setTimeout(()=>t.className='',kind==='err'?5000:2200)}
 const baseName=p=>p.split('/').pop();
@@ -526,9 +562,23 @@ const TXN={vermelho:'#e03131',laranja:'#f08c00',amarelo:'#d4a106',verde:'#2f9e44
 const COLOR_NAMES={amarelo:'Amarelo',verde:'Verde',ciano:'Ciano',azul:'Azul',roxo:'Roxo',rosa:'Rosa',vermelho:'Vermelho',laranja:'Laranja',cinza:'Cinza'};
 
 /* ================= markdown ================= */
+// Recuo no começo da linha: cada Tab (ou 4 espaços) = 1 nível. Texto recuado é só texto recuado
+// (não vira bloco de código; código é com ```), igual ao que se espera ao apertar Tab.
+function indentLevel(ws){let col=0;for(const c of ws)col=c==='\t'?(Math.floor(col/4)+1)*4:col+1;return Math.floor(col/4)}
+const INDENT_EM=1.75;
 let renderFrom=null;
 const TAG_RE_SRC='#([\\p{L}\\p{N}_\\-/]*[\\p{L}_\\-/][\\p{L}\\p{N}_\\-/]*)';
-marked.use({gfm:true,breaks:true,extensions:[
+marked.use({gfm:true,breaks:true,
+  tokenizer:{code(){return undefined}}, // sem "bloco de código por recuo"
+  extensions:[
+  {name:'indentpara',level:'block',
+    start(s){const re=/(^|\n)([ \t]+)(?![-*+] |\d+[.)] |>)\S/g;let m;while((m=re.exec(s)))if(indentLevel(m[2])>=1)return m.index+m[1].length},
+    tokenizer(s){
+      const m=/^([ \t]+)(?![-*+] |\d+[.)] |>)(\S[^\n]*)(?:\n|$)/.exec(s);if(!m)return;
+      const level=indentLevel(m[1]);if(level<1)return;
+      return {type:'indentpara',raw:m[0],level,tokens:this.lexer.inlineTokens(m[2])};
+    },
+    renderer(t){return `<p class="indent" style="padding-left:${t.level*INDENT_EM}em">${this.parser.parseInline(t.tokens)}</p>\n`}},
   {name:'wiki',level:'inline',
     start(s){const i=s.indexOf('[[');return i<0?undefined:(i>0&&s[i-1]==='!'?i-1:i)},
     tokenizer(s){const m=/^(!?)\[\[([^\[\]\n]+?)\]\]/.exec(s);if(m){const [t,...al]=m[2].split('|');return {type:'wiki',raw:m[0],embed:!!m[1],target:t.trim(),alias:al.join('|').trim()}}},
@@ -901,6 +951,14 @@ function buildLP(state){
       }
       return name==='InlineCode'?false:undefined;
     }
+    if(name==='Paragraph'&&n.node.parent&&n.node.parent.name==='Document'){
+      eachLine(n.from,n.to,l=>{
+        const ws=/^[ \t]*/.exec(l.text)[0],lv=indentLevel(ws);
+        if(lv<1)return;
+        lineCls(l.from,'lp-indent',{style:`padding-left:${lv*INDENT_EM}em`});
+        hide(l.from,l.from+ws.length);
+      });
+    }
     if(name==='FencedCode'||name==='CodeBlock'){
       code.push([n.from,n.to]);
       const first=doc.lineAt(n.from).number,last=doc.lineAt(n.to).number;
@@ -1089,7 +1147,7 @@ function edExtensions(){
   return [
     CM.history(),CM.drawSelection(),CM.dropCursor(),
     CM.indentUnit.of('\t'),CM.EditorState.tabSize.of(4),
-    CM.markdown({base:CM.markdownLanguage}),
+    CM.markdown({base:CM.markdownLanguage,extensions:[{remove:['IndentedCode']}]}),
     CM.EditorView.lineWrapping,
     CM.EditorState.languageData.of(()=>[{closeBrackets:{brackets:['(','[','{','`']}}]),
     CM.closeBrackets(),
@@ -1106,14 +1164,40 @@ function edExtensions(){
   ];
 }
 const view=new CM.EditorView({parent:$('#ed'),state:CM.EditorState.create({doc:'',extensions:edExtensions()})});
-function loadDoc(text){view.setState(CM.EditorState.create({doc:text,extensions:edExtensions()}));try{restoreFolds()}catch(e){}}
-// troca só o trecho que mudou (mantém cursor e rolagem)
-function setDocText(v,remote){
-  const cur=view.state.doc.toString();if(cur===v)return;
+// Cada nota guarda o próprio histórico de desfazer/refazer enquanto o app está aberto
+// (dá para trocar de nota e voltar sem perder o "desfazer").
+const edStates=new Map();
+function keepEdState(){
+  if(!current||files.get(current)?.kind!=='text')return;
+  edStates.delete(current);edStates.set(current,view.state);
+  while(edStates.size>40)edStates.delete(edStates.keys().next().value);
+}
+// só o trecho que mudou entre dois textos
+function textDiff(cur,v){
   const n=Math.min(cur.length,v.length);let a=0;while(a<n&&cur[a]===v[a])a++;
   let b=0;while(b<n-a&&cur[cur.length-1-b]===v[v.length-1-b])b++;
-  view.dispatch({changes:{from:a,to:cur.length-b,insert:v.slice(a,v.length-b)},annotations:remote?[Remote.of(true)]:[]});
+  return {from:a,to:cur.length-b,insert:v.slice(a,v.length-b)};
 }
+const REMOTE_ANN=()=>[Remote.of(true),CM.Transaction.addToHistory.of(false)];
+function loadDoc(text,path){
+  let st=path&&edStates.get(path);
+  if(st){
+    const cur=st.doc.toString();
+    if(cur!==text)st=st.update({changes:textDiff(cur,text),annotations:REMOTE_ANN()}).state;
+    view.setState(st);
+    return;
+  }
+  view.setState(CM.EditorState.create({doc:text,extensions:edExtensions()}));try{restoreFolds()}catch(e){}
+}
+// troca só o trecho que mudou (mantém cursor e rolagem); o que vem da sincronização não entra no "desfazer"
+function setDocText(v,remote){
+  const cur=view.state.doc.toString();if(cur===v)return;
+  view.dispatch({changes:textDiff(cur,v),annotations:remote?REMOTE_ANN():[]});
+}
+const HIST_UNDO=CM.historyKeymap[0].run,HIST_REDO=CM.historyKeymap[1].run;
+function edUndo(){if(!HIST_UNDO(view))toast('Nada para desfazer')}
+function edRedo(){if(!HIST_REDO(view))toast('Nada para refazer')}
+function edIndent(more){(more?CM.indentMore:CM.indentLess)(view)}
 // interface parecida com a de um <textarea>, usada pelo resto do app
 const ed={
   get value(){return view.state.doc.toString()},
@@ -1130,13 +1214,14 @@ function showEmpty(){current=null;document.body.classList.add('nofile');document
 function openFile(path,{focus=false}={}){
   flushSave();
   const r=files.get(path);if(!r||r.deleted)return;
+  keepEdState();
   current=path;LS.set('last',path);selFolder=dirName(path);touchUsage(path);
   document.body.classList.remove('nofile','side-open');
   const text=r.kind==='text',note=text&&isNote(path);
   document.body.classList.toggle('viewer',!text);
   document.body.classList.toggle('plain',text&&!note);
   $('#title').value=note?noteName(path):baseName(path);
-  loadDoc(text?r.content:'');dirtyEditor=false;
+  loadDoc(text?r.content:'',text?path:null);dirtyEditor=false;
   ed.scrollTop=0;pv.scrollTop=0;
   applyMode();renderPreview();renderTree();
   if(focus&&effMode()!=='read')ed.focus();
@@ -1355,28 +1440,126 @@ async function insertAttachments(list){
 $('#fileImg').onchange=async e=>{await insertAttachments([...e.target.files]);e.target.value=''};
 
 /* ---------- barra de ferramentas ---------- */
+// [id, ícone, nome, ação]. A ordem e quais aparecem podem ser mudadas em "Personalizar barra".
 const TB=[
-  ['<b>H</b><span style="font-size:9px;margin-left:1px">▾</span>','Títulos (H1 a H6)',b=>headingMenu(b)],
-  ['<b>B</b>','Negrito (Ctrl+B)',()=>wrap('**','**','negrito')],
-  ['<i>I</i>','Itálico (Ctrl+I)',()=>wrap('*','*','itálico')],
-  ['<s>S</s>','Riscado',()=>wrap('~~','~~','riscado')],
-  ['<span style="background:linear-gradient(90deg,#FFF3A3,#BBFABB,#ADCCFF,#FFB8EB);color:#1f1f24;padding:0 4px;border-radius:3px;font-weight:600">A</span>','Cores: destaque e cor do texto',b=>colorMenu(b)],
-  [ic('check'),'Checklist (Ctrl+Enter)',()=>toggleTaskAtCursor()],
-  ['•','Lista',()=>linePrefix('- ')],
-  ['1.','Lista numerada',()=>linePrefix('1. ')],
-  ['❝','Citação',()=>linePrefix('> ')],
-  [ic('table'),'Tabela / planilha',()=>openTableEditor(null)],
-  [ic('image'),'Imagem (ou cole/arraste)',()=>$('#fileImg').click()],
-  ['[[ ]]','Link para nota',()=>wrap('[[',']]','Nota')],
-  ['🔗','Link externo',()=>wrap('[','](https://)','texto')],
-  ['&lt;/&gt;','Código',()=>{const s=ed.value.slice(ed.selectionStart,ed.selectionEnd);s.includes('\n')?wrap('```\n','\n```',''):wrap('`','`','código')}],
-  ['#','Tag',()=>wrap('#','','tag')],
-  ['ⓘ','Destaque (callout)',()=>insertBlock('> [!note] Título\n> Texto')],
-  ['—','Linha divisória',()=>insertBlock('---')],
-  ['<span style="font-size:13px">▸≡</span>','Tópico recolhível (Ctrl+. recolhe/expande)',()=>insertFoldTopic()],
+  ['undo',ic('undo'),'Desfazer (Ctrl+Z)',()=>edUndo()],
+  ['redo',ic('redo'),'Refazer (Ctrl+Y)',()=>edRedo()],
+  ['heading','<b>H</b><span style="font-size:9px;margin-left:1px">▾</span>','Títulos (H1 a H6)',b=>headingMenu(b)],
+  ['bold','<b>B</b>','Negrito (Ctrl+B)',()=>wrap('**','**','negrito')],
+  ['italic','<i>I</i>','Itálico (Ctrl+I)',()=>wrap('*','*','itálico')],
+  ['strike','<s>S</s>','Riscado',()=>wrap('~~','~~','riscado')],
+  ['color','<span style="background:linear-gradient(90deg,#FFF3A3,#BBFABB,#ADCCFF,#FFB8EB);color:#1f1f24;padding:0 4px;border-radius:3px;font-weight:600">A</span>','Cores: destaque e cor do texto',b=>colorMenu(b)],
+  ['task',ic('check'),'Checklist (Ctrl+Enter)',()=>toggleTaskAtCursor()],
+  ['ul','•','Lista',()=>linePrefix('- ')],
+  ['ol','1.','Lista numerada',()=>linePrefix('1. ')],
+  ['outdent',ic('outdent'),'Recuar para a esquerda (Shift+Tab)',()=>edIndent(false)],
+  ['indent',ic('indent'),'Recuar para a direita (Tab)',()=>edIndent(true)],
+  ['quote','❝','Citação',()=>linePrefix('> ')],
+  ['table',ic('table'),'Tabela / planilha',()=>openTableEditor(null)],
+  ['image',ic('image'),'Imagem (ou cole/arraste)',()=>$('#fileImg').click()],
+  ['wikilink','[[ ]]','Link para nota',()=>wrap('[[',']]','Nota')],
+  ['link','🔗','Link externo',()=>wrap('[','](https://)','texto')],
+  ['code','&lt;/&gt;','Código',()=>{const s=ed.value.slice(ed.selectionStart,ed.selectionEnd);s.includes('\n')?wrap('```\n','\n```',''):wrap('`','`','código')}],
+  ['tag','#','Tag',()=>wrap('#','','tag')],
+  ['callout','ⓘ','Destaque (callout)',()=>insertBlock('> [!note] Título\n> Texto')],
+  ['hr','—','Linha divisória',()=>insertBlock('---')],
+  ['fold','<span style="font-size:13px">▸≡</span>','Tópico recolhível (Ctrl+. recolhe/expande)',()=>insertFoldTopic()],
 ];
-TB.forEach(([h,t,fn])=>{const b=document.createElement('button');b.innerHTML=h;b.title=t;b.setAttribute('aria-label',t);
-  b.addEventListener('pointerdown',e=>e.preventDefault());b.onclick=()=>{fn(b);};$('#toolbar').append(b)});
+const TB_BY=new Map(TB.map(t=>[t[0],t]));
+const TB_DEFAULT=TB.map(t=>t[0]);
+// Configuração guardada neste aparelho: {order:[ids], hidden:[ids]}
+function tbConfig(){
+  const c=LS.get('toolbar',null)||{};
+  const hiddenIds=new Set((c.hidden||[]).filter(id=>TB_BY.has(id)));
+  const order=(Array.isArray(c.order)?c.order:[]).filter((id,i,a)=>TB_BY.has(id)&&a.indexOf(id)===i);
+  // botões novos (de versões futuras) entram perto de onde estariam por padrão
+  TB_DEFAULT.forEach((id,i)=>{
+    if(order.includes(id))return;
+    let at=0;for(let j=i-1;j>=0;j--){const k=order.indexOf(TB_DEFAULT[j]);if(k>=0){at=k+1;break}}
+    order.splice(at,0,id);
+  });
+  return {order,hidden:hiddenIds};
+}
+function saveTbConfig(order,hiddenIds){
+  const same=order.join()===TB_DEFAULT.join()&&!hiddenIds.size;
+  LS.set('toolbar',same?null:{order,hidden:[...hiddenIds]});
+}
+function tbButton([id,h,t,fn]){
+  const b=document.createElement('button');b.innerHTML=h;b.title=t;b.setAttribute('aria-label',t);b.dataset.tb=id;
+  b.addEventListener('pointerdown',e=>e.preventDefault());b.onclick=()=>{fn(b)};return b;
+}
+function renderToolbar(){
+  const bar=$('#toolbar'),{order,hidden:hid}=tbConfig();
+  bar.replaceChildren(...order.filter(id=>!hid.has(id)).map(id=>tbButton(TB_BY.get(id))));
+  const c=tbButton(['customize',ic('sliders'),'Personalizar barra de ferramentas',()=>openToolbarEditor()]);
+  c.classList.add('tb-custom');bar.append(c);
+}
+renderToolbar();
+
+/* ---------- personalizar a barra: arrastar para reordenar, marcar quais aparecem ---------- */
+function openToolbarEditor(){
+  const list=$('#tbList'),{order,hidden:hid}=tbConfig();
+  list.replaceChildren(...order.map(id=>{
+    const [,h,t]=TB_BY.get(id);
+    const row=document.createElement('div');row.className='tbrow'+(hid.has(id)?' off':'');row.dataset.id=id;
+    row.innerHTML=`<span class="grip" title="Arraste para mudar a ordem">${ic('grip')}</span>`+
+      `<span class="tbic">${h}</span><span class="tbname">${esc(t.replace(/\s*\(.*\)$/,''))}</span>`+
+      `<button type="button" class="mv" data-d="-1" title="Subir" aria-label="Subir">${ic('up')}</button>`+
+      `<button type="button" class="mv" data-d="1" title="Descer" aria-label="Descer">${ic('down')}</button>`+
+      `<label class="sw-toggle" title="Mostrar na barra"><input type="checkbox" ${hid.has(id)?'':'checked'}><span></span></label>`;
+    return row;
+  }));
+  $('#dlgToolbar').showModal();
+}
+function tbFromDialog(){
+  const rows=[...$('#tbList').children];
+  saveTbConfig(rows.map(r=>r.dataset.id),new Set(rows.filter(r=>!r.querySelector('input').checked).map(r=>r.dataset.id)));
+  renderToolbar();
+}
+$('#tbList').addEventListener('change',e=>{const row=e.target.closest('.tbrow');if(row)row.classList.toggle('off',!e.target.checked);tbFromDialog()});
+$('#tbList').addEventListener('click',e=>{
+  const b=e.target.closest('.mv');if(!b)return;
+  const row=b.closest('.tbrow'),d=+b.dataset.d;
+  if(d<0&&row.previousElementSibling)row.previousElementSibling.before(row);
+  else if(d>0&&row.nextElementSibling)row.nextElementSibling.after(row);
+  else return;
+  tbFromDialog();b.focus();
+});
+// arrastar pela alça (funciona com dedo e com mouse)
+$('#tbList').addEventListener('pointerdown',e=>{
+  const grip=e.target.closest('.grip');if(!grip)return;
+  e.preventDefault();
+  const list=$('#tbList'),row=grip.closest('.tbrow'),pid=e.pointerId,scroller=list.closest('.dlg');
+  row.classList.add('dragging');
+  let raf=0,lastY=e.clientY;
+  const place=()=>{
+    for(const other of [...list.children]){
+      if(other===row)continue;
+      const r=other.getBoundingClientRect();
+      if(lastY<=r.top||lastY>=r.bottom)continue;
+      if(lastY<r.top+r.height/2){if(other.previousElementSibling!==row)other.before(row)}
+      else if(other.nextElementSibling!==row)other.after(row);
+      break;
+    }
+  };
+  // rola a janela quando o dedo chega perto da borda
+  const tick=()=>{
+    const r=scroller.getBoundingClientRect();
+    if(lastY<r.top+50)scroller.scrollTop-=8;else if(lastY>r.bottom-50)scroller.scrollTop+=8;
+    place();raf=requestAnimationFrame(tick);
+  };
+  raf=requestAnimationFrame(tick);
+  const move=ev=>{if(ev.pointerId!==pid)return;ev.preventDefault();lastY=ev.clientY};
+  const up=ev=>{
+    if(ev.pointerId!==pid)return;
+    cancelAnimationFrame(raf);row.classList.remove('dragging');
+    window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);
+    tbFromDialog();
+  };
+  window.addEventListener('pointermove',move,{passive:false});window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
+});
+$('#tbReset').onclick=()=>{LS.set('toolbar',null);renderToolbar();openToolbarEditor()};
+$('#btnTbCustom').onclick=()=>{$('#dlgSettings').close();openToolbarEditor()};
 
 /* ---------- editor de tabelas ---------- */
 let grid=[],gridTarget=null,gridFocus=[1,0];
