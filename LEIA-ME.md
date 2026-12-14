@@ -15,6 +15,7 @@
 - Botões de **recuo** para a direita e para a esquerda (como Tab e Shift+Tab). Em listas e checklists criam subitens; em texto comum, o texto fica só recuado e não vira bloco de código (código é com ```)
 - **Barra de ferramentas personalizável** (botão no fim da barra ou ⚙ → Personalizar barra): arraste para mudar a ordem e desligue o que não usa. Cada aparelho guarda a sua
 - Funciona offline: as alterações ficam salvas no aparelho e sobem quando a internet volta
+- Tela de carregamento ao abrir: mostra o progresso enquanto baixa as notas (num aparelho novo espera baixar tudo; nos outros, espera alguns segundos e continua sincronizando por trás)
 - Conflitos não apagam nada. Se o mesmo arquivo for editado em dois aparelhos sem internet, a sua versão é salva como "(conflito …)"
 
 Os arquivos ficam no mesmo formato do Obsidian (`.md` + pasta `attachments/`). Se um dia quiser, abra o mesmo repositório no Obsidian com o plugin gratuito **Obsidian Git**.

@@ -9,9 +9,6 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-<script src="cm.js?v=2"></script>
 <style>
 :root{
   --bg:#ffffff;--bg2:#f5f5f7;--bg3:#e9e9ee;--fg:#1f1f24;--fg2:#55555f;--fg3:#8a8a94;--line:#e0e0e6;
@@ -89,6 +86,16 @@ body.side-hidden #side{display:none}
 .seg{display:flex;background:var(--bg2);border-radius:9px;padding:2px}
 .seg button{width:34px;height:30px;display:grid;place-items:center;color:var(--fg3);border-radius:7px}
 .seg button.on{background:var(--bg);color:var(--fg);box-shadow:0 1px 3px #0002}
+#splash{position:fixed;inset:0;z-index:1000;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;transition:opacity .3s;padding:24px;text-align:center}
+#splash.out{opacity:0;pointer-events:none}
+#splash img{width:84px;height:84px;border-radius:20px}
+#splash .sp-name{font-size:22px;font-weight:700;color:var(--fg);margin-top:-2px}
+#splash .sp-spin{width:26px;height:26px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--sp-accent,var(--accent));animation:spspin .8s linear infinite;margin-top:10px}
+#splash .sp-msg{font-size:14px;color:var(--fg2);min-height:1.4em}
+#splash .sp-bar{width:min(240px,70vw);height:5px;border-radius:3px;background:var(--line);overflow:hidden}
+#splash .sp-bar i{display:block;height:100%;width:0;background:var(--sp-accent,var(--accent));transition:width .2s}
+#splash button{margin-top:8px;color:var(--fg3);font-size:13px;text-decoration:underline;background:none;border:0;padding:8px}
+@keyframes spspin{to{transform:rotate(360deg)}}
 #toolbar{display:flex;gap:2px;padding:4px 8px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;flex:none}
 #toolbar::-webkit-scrollbar{display:none}
 #toolbar button{min-width:34px;height:32px;padding:0 8px;color:var(--fg2);flex:none;display:grid;place-items:center;font-size:14px}
@@ -334,6 +341,22 @@ dialog::backdrop{background:#0006}
 </style>
 </head>
 <body class="nofile">
+<div id="splash" role="status" aria-live="polite">
+  <img src="icon.svg" alt="">
+  <div class="sp-name">Cofre</div>
+  <div class="sp-spin"></div>
+  <div class="sp-msg" id="spMsg">Abrindo…</div>
+  <div class="sp-bar" id="spBar" hidden><i></i></div>
+  <button id="spSkip" hidden>Continuar sem esperar</button>
+</div>
+<script>
+// tema já na tela de carregamento (antes do resto do app carregar)
+try{const t=(JSON.parse(localStorage.getItem('cofre.settings')||'{}')||{}).theme;if(t&&t!=='auto')document.documentElement.dataset.theme=t;
+  const a=JSON.parse(localStorage.getItem('cofre.accent')||'""');if(a)document.documentElement.style.setProperty('--sp-accent',a)}catch(e){}
+</script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script src="cm.js?v=2"></script>
 <div id="app">
   <aside id="side">
     <div class="side-head">
@@ -2386,6 +2409,7 @@ async function syncOnce(stats){
     await writeFile(cp,L.content,{mime:L.mime,base:null,silent:true});
     downloads.push({path:c.path,sha:c.sha,mt:L.mtime,force:true});stats.conflicts.push(cp);
   }
+  stats.total=(stats.total||0)+downloads.length;
   await pool(downloads,4,async d=>{
     const j=await gh(`/git/blobs/${d.sha}`);
     const cur=files.get(d.path);
@@ -2416,12 +2440,13 @@ async function syncOnce(stats){
   stats.up+=entries.length;
   return true;
 }
+let syncStats=null;
 async function sync({manual=false}={}){
   if(!configured()){if(manual)openSettings();return}
   if(syncing){syncAgain=true;return}
   if(!navigator.onLine){updateStatus();if(manual)toast('Sem internet — as alterações ficam salvas aqui','err');return}
   syncing=true;syncErr=null;clearTimeout(syncT);updateStatus();
-  const stats={up:0,down:0,changed:new Set(),conflicts:[]};
+  const stats={up:0,down:0,total:0,changed:new Set(),conflicts:[]};syncStats=stats;
   try{
     await flushSave();
     let ok=false;for(let i=0;i<4&&!ok;i++)ok=await syncOnce(stats);
@@ -2511,16 +2536,47 @@ window.addEventListener('offline',updateStatus);
 window.addEventListener('pagehide',()=>flushSave());
 setInterval(()=>{updateStatus();if(configured()&&settings.auto&&document.visibilityState==='visible'&&Date.now()-lastSync>180000)sync()},30000);
 
+/* ---------- tela de carregamento ---------- */
+const splash={
+  msg(t){$('#spMsg').textContent=t},
+  done(){const el=$('#splash');if(!el||el.classList.contains('out'))return;el.classList.add('out');setTimeout(()=>el.remove(),350)},
+};
+// espera a primeira sincronização mostrando o progresso.
+// Com notas já no aparelho, espera no máximo alguns segundos (o resto continua em segundo plano).
+async function splashSync(firstTime){
+  const p=sync();
+  let skip;const skipped=new Promise(r=>{skip=r});
+  $('#spSkip').onclick=()=>skip();
+  const showSkip=setTimeout(()=>{$('#spSkip').hidden=false},firstTime?6000:2500);
+  const prog=setInterval(()=>{
+    const st=syncStats;if(!st)return;
+    if(st.total>0){
+      $('#spBar').hidden=false;$('#spBar').firstElementChild.style.width=Math.round(100*st.down/st.total)+'%';
+      splash.msg(`Baixando notas… ${st.down} de ${st.total}`);
+    }
+  },150);
+  splash.msg(firstTime?'Baixando suas notas do GitHub…':'Sincronizando…');
+  await Promise.race([p,skipped,...(firstTime?[]:[new Promise(r=>setTimeout(r,4000))])]);
+  clearInterval(prog);clearTimeout(showSkip);
+}
 (async function init(){
   applyTheme();
   if(narrow())document.body.classList.remove('side-hidden');
+  // pede ao navegador para não apagar as notas guardadas no aparelho
+  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+  splash.msg('Abrindo notas…');
   try{for(const r of await idbAll())files.set(r.path,r)}catch(e){toast('Erro no armazenamento local: '+e.message,'err')}
   loadMeta();
+  const hadNotes=notes().length>0;
+  if(configured()&&navigator.onLine){
+    if(hadNotes){renderTree();const last=LS.get('last');if(last&&exists(last))openFile(last)}
+    await splashSync(!hadNotes);
+  }
   if(!files.size)await writeFile('Bem-vindo.md',WELCOME,{silent:true,pristine:true});
   renderTree();
   const last=LS.get('last');
-  if(last&&exists(last))openFile(last);else{const n=notes()[0];n?openFile(n.path):showEmpty()}
-  if(configured())sync();
+  if(current&&exists(current)){}else if(last&&exists(last))openFile(last);else{const n=notes()[0];n?openFile(n.path):showEmpty()}
+  splash.done();
   if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
 </script>
