@@ -1,0 +1,50 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 1087412,
+    "appName": "Cofre",
+    "appType": "app",
+    "version": {
+      "code": 4,
+      "name": "2.2.0"
+    },
+    "icon": "icon.png",
+    "vender": "Arthur",
+    "description": "Notas e checklists do Cofre de Notas no T-Rex 3"
+  },
+  "permissions": ["data:os.device.info", "device:os.local_storage"],
+  "runtime": {
+    "apiVersion": {
+      "compatible": "4.0",
+      "target": "4.0",
+      "minVersion": "4.0"
+    }
+  },
+  "targets": {
+    "trex3": {
+      "module": {
+        "page": {
+          "pages": ["page/home/index.page"]
+        },
+        "app-side": {
+          "path": "app-side/index"
+        },
+        "setting": {
+          "path": "setting/index"
+        }
+      },
+      "platforms": [
+        { "name": "trex3", "deviceSource": 8716544 },
+        { "name": "trex3_1", "deviceSource": 8716545 },
+        { "name": "trex3_2", "deviceSource": 8716547 }
+      ],
+      "designWidth": 480
+    }
+  },
+  "i18n": {
+    "pt-BR": { "appName": "Cofre" },
+    "en-US": { "appName": "Cofre" }
+  },
+  "defaultLanguage": "pt-BR",
+  "debug": false
+}

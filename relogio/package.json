@@ -1,0 +1,19 @@
+{
+  "name": "cofre-relogio",
+  "version": "1.0.0",
+  "description": "Mini-app Zepp OS (Amazfit T-Rex 3) para as checklists do Cofre de Notas",
+  "main": "app.js",
+  "private": true,
+  "devDependencies": {
+    "@zeppos/device-types": "^3.0.0",
+    "@zeppos/zeus-cli": "1.10.3"
+  },
+  "dependencies": {
+    "@zeppos/zml": "0.0.27"
+  },
+  "scripts": {
+    "build": "zeus build",
+    "preview": "zeus preview",
+    "dev": "zeus dev"
+  }
+}

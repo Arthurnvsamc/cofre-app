@@ -65,4 +65,4 @@ Tem um cofre do Obsidian? Use **⚙ → Importar pasta** para trazer as notas.
 - Cada sincronização vira um *commit* no GitHub, então você tem **histórico completo** de todas as versões e pode recuperar qualquer coisa apagada.
 
 ## Relógio (Amazfit T-Rex 3)
-O mini-app do relógio está na pasta `../cofre-relogio`. Ele mostra a nota do dia e as checklists que você escolher, e deixa marcar as tarefas no pulso. A instalação está no `LEIA-ME.md` daquela pasta.
+O mini-app do relógio está na pasta [`relogio/`](relogio/). Ele mostra as notas e checklists, deixa marcar tarefas e anotar no pulso, e sincroniza pelo app Zepp direto com o GitHub. A instalação está no [`relogio/LEIA-ME.md`](relogio/LEIA-ME.md).
