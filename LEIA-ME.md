@@ -13,6 +13,7 @@
 - Links `[[Nota]]`, imagens `![[foto.png]]`, notas embutidas `![[Outra nota]]`, `#tags`, `==destaque==`, callouts `> [!tip]` e seção "Mencionado em" (backlinks)
 - Pastas, busca no conteúdo, busca por `#tag`, **Ctrl+O** para abrir ou criar notas rapidamente, nota do dia
 - Ao renomear uma nota, os links para ela são atualizados
+- **Arquivar** notas e pastas (botão direito / segurar o dedo, ou menu ⋯) quando não quiser apagar: elas vão para a pasta `Arquivo/`, que fica no fim da barra lateral, recolhida, e não aparecem no relógio. **Desarquivar** devolve para a pasta de origem
 - Botões de **desfazer/refazer** na barra (úteis no celular, que não tem Ctrl+Z). Cada nota guarda o próprio histórico enquanto o app está aberto, e o que chega pela sincronização não entra no desfazer
 - Botões de **recuo** para a direita e para a esquerda (como Tab e Shift+Tab). Em listas e checklists criam subitens; em texto comum, o texto fica só recuado e não vira bloco de código (código é com ```)
 - **Barra de ferramentas personalizável** (botão no fim da barra ou ⚙ → Personalizar barra): arraste para mudar a ordem e desligue o que não usa. Cada aparelho guarda a sua

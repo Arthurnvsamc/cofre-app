@@ -5,8 +5,8 @@
     "appName": "Cofre",
     "appType": "app",
     "version": {
-      "code": 4,
-      "name": "2.2.0"
+      "code": 5,
+      "name": "2.2.1"
     },
     "icon": "icon.png",
     "vender": "Arthur",

@@ -164,7 +164,8 @@ export function createCofre({ fetch, getSetting, store }) {
     const c = cfg()
     const snap = await snapshot(c)
     const meta = await readMeta(c, snap)
-    const paths = Object.keys(snap.all).filter((p) => /\.md$/i.test(p) && !hidden(p))
+    // notas arquivadas no app web (pasta Arquivo/) não aparecem no relógio
+    const paths = Object.keys(snap.all).filter((p) => /\.md$/i.test(p) && !hidden(p) && !/^Arquivo\//.test(p))
     // contagem de tarefas guardada por versão do arquivo: só baixa o que mudou
     const idx = store.get('idx') || {}
     const next = {}

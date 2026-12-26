@@ -1,5 +1,5 @@
 // Service worker: deixa o Cofre abrir sem internet.
-const CACHE = 'cofre-v12';
+const CACHE = 'cofre-v13';
 const ASSETS = [
   './', './index.html', './cm.js?v=2', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png',
   'https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js',

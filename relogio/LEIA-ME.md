@@ -32,6 +32,9 @@ Relógio ⇄ Bluetooth ⇄ app Zepp (serviço do Cofre) ⇄ internet ⇄ GitHub 
 - Se a mesma nota foi alterada em outro aparelho, o relógio reaplica as suas marcações por cima da versão nova, sem apagar o que foi escrito lá.
 - Criar, apagar e favoritar precisam de conexão.
 
+**Notas arquivadas**
+- Notas arquivadas no app web (pasta `Arquivo/`) não aparecem no relógio (a partir da 2.2.1).
+
 ## Botões físicos
 
 | Tela   | SELECT        | Segurar SELECT                | Botão de atalho | VOLTAR          |

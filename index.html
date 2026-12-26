@@ -276,6 +276,8 @@ dialog::backdrop{background:#0006}
 .dlg input:not([type=checkbox]),.dlg select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg2);outline:none;color:var(--fg)}
 .dlg input:focus{border-color:var(--accent)}
 .hint{font-size:12.5px;color:var(--fg3);margin:0}
+.sec-h.arch-h{margin-top:10px;border-top:1px solid var(--line);padding-top:10px;cursor:pointer}
+.sec-h.arch-h small{color:var(--fg3);font-weight:400}
 .rowx{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .dlg-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
 .dlg-actions button,.rowx button{padding:8px 14px;border-radius:8px;background:var(--bg3)}
@@ -1709,7 +1711,7 @@ function itemsOf(node){
   return [...[...node.dirs.values()].map(d=>({type:'d',name:baseName(d.path),k:'d:'+baseName(d.path),path:d.path,node:d})),
     ...node.files.map(p=>({type:'f',name:isNote(p)?noteName(p):baseName(p),k:'f:'+baseName(p),path:p}))];
 }
-function favPaths(){return Object.keys(meta.fav).filter(p=>isFav(p)&&exists(p))}
+function favPaths(){return Object.keys(meta.fav).filter(p=>isFav(p)&&exists(p)&&!isArchived(p))}
 function sortedFavs(){
   const items=favPaths().map(p=>({type:'f',name:isNote(p)?noteName(p):baseName(p),k:'f:'+p,path:p}));
   return sortItems(FAVK,items).map(i=>i.path);
@@ -1782,7 +1784,20 @@ function renderTree(){
       frag.append(row);if(open)walk(d,depth+1,fc||inh);
     }
   };
-  walk(buildTree(),0,'');
+  const tree=buildTree(),arch=tree.dirs.get(ARCH);
+  if(arch)tree.dirs.delete(ARCH);
+  walk(tree,0,'');
+  if(arch){
+    const n=live().filter(r=>isArchived(r.path)&&!hidden(r.path)).length;
+    const aOpen=collapsed.has('\u0000archOpen');
+    const h=document.createElement('div');h.className='sec-h arch-h';
+    h.innerHTML=`<span class="chev${aOpen?' open':''}">${ic('chev')}</span>🗄 Arquivo <small>${n}</small>`;
+    h.title='Notas arquivadas: saem da lista sem serem apagadas';
+    h.onclick=()=>{aOpen?collapsed.delete('\u0000archOpen'):collapsed.add('\u0000archOpen');LS.set('collapsed',[...collapsed]);renderTree()};
+    bindContext(h,at=>folderMenu(at,ARCH));
+    frag.append(h);
+    if(aOpen)walk(arch,0,'')
+  }
   if(!frag.childNodes.length){const d=document.createElement('div');d.className='empty-list';d.textContent='Nenhuma nota ainda.';frag.append(d)}
   $('#tree').replaceChildren(frag);renderTags();updateStatus();updateStar();updateFoldAllBtn();
   const sb=$('#btnSort');if(sb)sb.title='Ordenar: '+SORTS[sortMode()];
@@ -2115,6 +2130,7 @@ function fileMenu(at,p){
     {label:'Renomear…',fn:()=>{const old=isNote(p)?noteName(p):baseName(p);const n=prompt('Novo nome:',old);if(n!=null)renamePath(p,n)}},
     {label:isFav(p)?'★ Remover dos favoritos':'☆ Favoritar',fn:()=>setFav(p,!isFav(p))},
     {label:'Mover para…',fn:()=>movePicker(at,p,false)},
+    isArchived(p)?{label:'📤 Desarquivar',fn:()=>unarchivePath(p)}:{label:'🗄 Arquivar',fn:()=>archivePath(p)},
     sortMode()==='custom'&&{label:'↑ Subir na lista',fn:()=>moveStep(p,false,-1)},
     sortMode()==='custom'&&{label:'↓ Descer na lista',fn:()=>moveStep(p,false,1)},
     {label:'Duplicar',fn:()=>dupPath(p)},
@@ -2133,6 +2149,7 @@ function folderMenu(at,path){
     {label:'Nova subpasta',fn:()=>newFolder(path)},
     {label:'Renomear pasta…',fn:()=>renameFolder(path)},
     {label:'Mover para…',fn:()=>movePicker(at,path,true)},
+    path!==ARCH&&(isArchived(path)?{label:'📤 Desarquivar pasta',fn:()=>unarchiveFolder(path)}:{label:'🗄 Arquivar pasta',fn:()=>archiveFolder(path)}),
     sortMode()==='custom'&&{label:'↑ Subir na lista',fn:()=>moveStep(path,true,-1)},
     sortMode()==='custom'&&{label:'↓ Descer na lista',fn:()=>moveStep(path,true,1)},
     {header:'Cor da pasta'},
@@ -2181,6 +2198,7 @@ $('#btnMore').onclick=e=>showMenu(e.currentTarget,[
   {label:'Largura e alinhamento do texto…',fn:()=>layoutMenu($('#btnMore'))},
   current&&{label:'Mover para…',fn:()=>movePicker($('#btnMore'),current,false)},
   current&&{label:'Duplicar',fn:()=>dupPath(current)},
+  current&&(isArchived(current)?{label:'📤 Desarquivar',fn:()=>unarchivePath(current)}:{label:'🗄 Arquivar',fn:()=>archivePath(current)}),
   current&&{label:'Copiar link  [[ ]]',fn:()=>copyText(linkFor(current))},
   current&&{label:'Baixar arquivo',fn:()=>downloadPath(current)},
   {label:'Abrir nota…  (Ctrl+O)',fn:openSwitcher},
@@ -2246,6 +2264,44 @@ async function movePath(path,folder){
   if(current===path){current=to;LS.set('last',to);selFolder=folder}
   if(folder){collapsed.delete(folder);LS.set('collapsed',[...collapsed])}
   renderTree();toast(`Movido para ${folder||'a raiz'}`);
+}
+/* ---------- arquivo: tira a nota da lista sem apagar ---------- */
+// As notas arquivadas vão para a pasta "Arquivo/" (mantendo as subpastas), que fica no fim da barra lateral,
+// recolhida. É uma pasta comum: sincroniza, aparece no Obsidian, e o relógio não mostra.
+const ARCH='Arquivo';
+const isArchived=p=>p===ARCH||p.startsWith(ARCH+'/');
+function freePath(to){return exists(to)?uniquePath(to):to}
+async function archivePath(p){
+  if(isArchived(p))return;
+  if(p===current)await flushSave();
+  const to=freePath(joinPath(ARCH,p));
+  await renameFile(p,to);moveMeta(p,to);
+  if(p===current){const nx=notes().find(r=>!isArchived(r.path));nx?openFile(nx.path):showEmpty()}else renderTree();
+  toast(`"${isNote(p)?noteName(p):baseName(p)}" foi para o Arquivo`);
+}
+async function unarchivePath(p){
+  if(!isArchived(p)||p===ARCH)return;
+  if(p===current)await flushSave();
+  const to=freePath(p.slice(ARCH.length+1));
+  const folder=dirName(to);if(folder){folders.add(folder);LS.set('folders',[...folders]);collapsed.delete(folder);LS.set('collapsed',[...collapsed])}
+  await renameFile(p,to);moveMeta(p,to);
+  if(current===p){current=to;LS.set('last',to);selFolder=folder}
+  renderTree();toast(`"${isNote(to)?noteName(to):baseName(to)}" voltou para ${folder||'a raiz'}`);
+}
+async function archiveFolder(path){
+  const list=live().filter(r=>r.path.startsWith(path+'/'));
+  if(!list.length){folders.delete(path);LS.set('folders',[...folders]);renderTree();return}
+  if(current&&current.startsWith(path+'/'))await flushSave();
+  for(const r of list){const to=freePath(joinPath(ARCH,r.path));await renameFile(r.path,to);moveMeta(r.path,to)}
+  moveMeta(path,joinPath(ARCH,path));
+  for(const f of [...folders])if(f===path||f.startsWith(path+'/'))folders.delete(f);
+  LS.set('folders',[...folders]);
+  if(current&&!exists(current)){const nx=notes().find(r=>!isArchived(r.path));nx?openFile(nx.path):showEmpty()}else renderTree();
+  toast(`Pasta "${baseName(path)}" foi para o Arquivo (${list.length})`);
+}
+async function unarchiveFolder(path){
+  const list=live().filter(r=>r.path.startsWith(path+'/'));
+  for(const r of list)await unarchivePath(r.path);
 }
 async function dupPath(p){
   if(p===current)await flushSave();
