@@ -14,6 +14,7 @@ import { LocalStorage } from '@zos/storage'
 import { readFileSync, writeFileSync, rmSync } from '@zos/fs'
 import {
   onKey,
+  offKey,
   KEY_BACK,
   KEY_SELECT,
   KEY_UP,
@@ -28,7 +29,7 @@ import { getText } from '@zos/i18n'
 import { connectStatus, addListener, removeListener } from '@zos/ble'
 
 /*
- * Cofre — T-Rex 3 (2.1)
+ * Cofre — T-Rex 3 (2.4)
  *
  * Baseado no "Obsidian Notes 0.5.2" (mesmas telas, teclado, botões físicos,
  * salvamento automático e fila offline). O celular fala direto com o
@@ -41,7 +42,74 @@ import { connectStatus, addListener, removeListener } from '@zos/ble'
  */
 
 const logger = log.getLogger('cofre')
-const storage = new LocalStorage() // só preferências pequenas
+const disk = new LocalStorage() // só preferências pequenas
+
+// ------------------------------------------------------------------ vida da página
+// Depois que o app fecha, nada pode mexer na tela: temporizadores são cancelados e
+// respostas atrasadas do celular são ignoradas (desenhar numa página fechada derruba o relógio).
+
+let ALIVE = false
+const TIMERS = {}
+
+function after(ms, fn) {
+  const id = setTimeout(() => {
+    delete TIMERS[id]
+    if (!ALIVE) return
+    try {
+      fn()
+    } catch (e) {
+      logger.log('timer: ' + String((e && e.message) || e))
+    }
+  }, ms)
+  TIMERS[id] = id
+  return id
+}
+function cancel(id) {
+  if (id === null || id === undefined || TIMERS[id] === undefined) return
+  clearTimeout(TIMERS[id])
+  delete TIMERS[id]
+}
+function cancelAll() {
+  Object.keys(TIMERS).forEach((k) => cancel(k))
+}
+
+// Preferências: junta as gravações e escreve na memória do relógio só quando você para um
+// instante (cada setItem regrava o arquivo inteiro; antes eram várias por toque).
+const storage = {
+  pending: {},
+  timer: null,
+  getItem(k, def) {
+    if (Object.prototype.hasOwnProperty.call(this.pending, k)) {
+      const v = this.pending[k]
+      return v === undefined ? def : v
+    }
+    return disk.getItem(k, def)
+  },
+  setItem(k, v) {
+    if (typeof v !== 'object' && this.getItem(k) === v) return // nada mudou: não grava
+    this.pending[k] = v
+    this.soon()
+  },
+  removeItem(k) {
+    this.pending[k] = undefined
+    this.soon()
+  },
+  soon() {
+    cancel(this.timer)
+    this.timer = after(1200, () => this.flush())
+  },
+  flush() {
+    const p = this.pending
+    this.pending = {}
+    Object.keys(p).forEach((k) => {
+      try {
+        if (p[k] === undefined) disk.removeItem(k)
+        else disk.setItem(k, p[k])
+      } catch (e) {}
+    })
+    flushCachedIndex()
+  },
+}
 
 const COLOR = {
   TEXT: 0xffffff,
@@ -90,10 +158,19 @@ const T = {
   EMPTY: 40,
 }
 
+// Altura de cada tipo de linha (igual a item_height), para saber quanto a lista encolheu
+const ROW_H = { 1: 76, 2: 46, 3: 40, 4: 10, 5: 110, 6: 52, 7: 52, 8: 52, 9: 52, 10: 30, 11: 58, 12: 86, 13: 114, 20: 60, 21: 60, 30: 54, 31: 84, 40: 70 }
+function heightOf(rows, count, space) {
+  let h = 0
+  for (let i = 0; i < count; i++) h += (ROW_H[rows[i].typeId] || 0) + space
+  return h
+}
+
 const TASK_RE = /^(\s*[-*+]\s+)\[([ xX])\](.*)$/
 const TEXT_CHARS = 35
 const TASK_CHARS = 27
 const AUTOSAVE_MS = 1500
+const NOTE_ROWS = 150 // linhas desenhadas de uma vez; o resto aparece em "Mostrar mais"
 const PRELOAD_MAX = 15000 // notas maiores só baixam ao abrir
 const REFRESH_EVERY = 60000 // não refaz a lista mais de uma vez por minuto (exceto se houver pendências)
 
@@ -183,7 +260,7 @@ const STR = {
     delete_btn: 'APAGAR', cancel: 'CANCELAR', delete_needs_phone: 'Para apagar, conecte ao celular.',
     deleting: 'Apagando…', moved_trash: 'Nota movida para a lixeira.', delete_error: 'Erro ao apagar.',
     new_task: 'Nova tarefa', show_done: 'Mostrar {0} concluídas', hide_done: 'Ocultar concluídas',
-    append_text: 'Anotar texto', edit_all: 'Editar nota inteira', new_note: 'Nova nota', refresh: 'Atualizar',
+    append_text: 'Anotar texto', show_more: 'Mostrar mais', edit_all: 'Editar nota inteira', new_note: 'Nova nota', refresh: 'Atualizar',
     favorites: 'Favoritos', root: 'Notas', fav_add: 'Favoritar', fav_remove: 'Remover dos favoritos',
     fav_added: '★ Adicionada aos favoritos', fav_removed: 'Removida dos favoritos', fav_needs_phone: 'Para favoritar, conecte ao celular.',
     delete_note: 'Apagar nota', type_title: 'Digite o nome da nota', type_text: 'Agora o texto (ou cancele para deixar vazia)',
@@ -217,7 +294,7 @@ const STR = {
     delete_btn: 'DELETE', cancel: 'CANCEL', delete_needs_phone: 'Connect to the phone to delete.',
     deleting: 'Deleting…', moved_trash: 'Note moved to trash.', delete_error: 'Could not delete the note.',
     new_task: 'New task', show_done: 'Show {0} completed', hide_done: 'Hide completed',
-    append_text: 'Add text', edit_all: 'Edit whole note', new_note: 'New note', refresh: 'Refresh',
+    append_text: 'Add text', show_more: 'Show more', edit_all: 'Edit whole note', new_note: 'New note', refresh: 'Refresh',
     favorites: 'Favorites', root: 'Notes', fav_add: 'Add to favorites', fav_remove: 'Remove from favorites',
     fav_added: '★ Added to favorites', fav_removed: 'Removed from favorites', fav_needs_phone: 'Connect to the phone to change favorites.',
     delete_note: 'Delete note', type_title: 'Type the note name', type_text: 'Now the text (or cancel to leave it empty)',
@@ -305,6 +382,7 @@ function removeFile(name) {
   } catch (e) {}
 }
 
+let CACHED_DIRTY = false
 let CACHED = null // { caminho: versão } das notas guardadas no relógio (evita abrir arquivo por arquivo)
 function cachedIndex() {
   if (!CACHED) CACHED = readJSON('cached.json', {}) || {}
@@ -318,13 +396,20 @@ function cacheGet(path) {
 function cacheSet(path, note) {
   writeJSON(fileName('c_', path), { path, title: safeText(note.title), content: safeText(note.content), v: safeText(note.v) })
   cachedIndex()[path] = safeText(note.v)
+  CACHED_DIRTY = true
+  storage.soon()
+}
+function flushCachedIndex() {
+  if (!CACHED_DIRTY) return
+  CACHED_DIRTY = false
   writeJSON('cached.json', CACHED)
 }
 function cacheDel(path) {
   if (cachedIndex()[path] === undefined) return
   removeFile(fileName('c_', path))
   delete CACHED[path]
-  writeJSON('cached.json', CACHED)
+  CACHED_DIRTY = true
+  storage.soon()
 }
 function draftGet(path) {
   const d = readJSON(fileName('d_', path), null)
@@ -362,27 +447,27 @@ function removeFromOutbox(path) {
 
 /** Versão 2.0 guardava tudo no LocalStorage: move para arquivos uma única vez. */
 function migrateFromLocalStorage() {
-  if (storage.getItem(STORAGE.MIGRATED, false)) return
+  if (disk.getItem(STORAGE.MIGRATED, false)) return
   try {
-    const old = storage.getItem(STORAGE.OLD_NOTES, null)
+    const old = disk.getItem(STORAGE.OLD_NOTES, null)
     if (old && Array.isArray(old.notes)) {
       if (!readJSON('notes.json', null)) writeJSON('notes.json', old)
       old.notes.forEach((n) => {
         const enc = encodeURIComponent(n.path || '')
-        const c = storage.getItem('cache:note:' + enc, null)
+        const c = disk.getItem('cache:note:' + enc, null)
         if (c) cacheSet(n.path, c)
-        const d = storage.getItem('draft:note:' + enc, null)
+        const d = disk.getItem('draft:note:' + enc, null)
         if (d) draftSet(n.path, Object.assign({}, d, { path: n.path }))
-        storage.removeItem('cache:note:' + enc)
-        storage.removeItem('draft:note:' + enc)
+        disk.removeItem('cache:note:' + enc)
+        disk.removeItem('draft:note:' + enc)
       })
     }
-    const ob = storage.getItem(STORAGE.OLD_OUTBOX, null)
+    const ob = disk.getItem(STORAGE.OLD_OUTBOX, null)
     if (Array.isArray(ob) && ob.length) setOutbox(ob.map((i) => Object.assign({ baseV: i.baseV || '' }, i)))
-    storage.removeItem(STORAGE.OLD_NOTES)
-    storage.removeItem(STORAGE.OLD_OUTBOX)
+    disk.removeItem(STORAGE.OLD_NOTES)
+    disk.removeItem(STORAGE.OLD_OUTBOX)
   } catch (e) {}
-  storage.setItem(STORAGE.MIGRATED, true)
+  disk.setItem(STORAGE.MIGRATED, true)
 }
 
 function isMissingNoteError(error) {
@@ -485,7 +570,14 @@ function rebase(remote, ops) {
       }
       content = lines.join('\n')
     } else if (op.t === 'append') {
-      if (content.split('\n').indexOf(op.line) < 0) {
+      // já está lá (mesmo que a tarefa tenha sido marcada depois)? então não duplica
+      const task = safeText(op.line).match(TASK_RE)
+      const same = (l) => {
+        if (l === op.line) return true
+        const m = task && l.match(TASK_RE)
+        return !!m && safeText(m[3]).trim() === safeText(task[3]).trim()
+      }
+      if (!content.split('\n').some(same)) {
         if (content && !content.endsWith('\n')) content += '\n'
         content += op.line
       }
@@ -633,7 +725,7 @@ function allFolderPaths(node, out) {
   return out
 }
 
-function buildNoteRows(note, hideDone, keepLines, fav) {
+function buildNoteRows(note, hideDone, keepLines, fav, limit) {
   const rows = []
   const lines = safeText(note.content).split('\n')
   const tasks = note.tasks || []
@@ -657,7 +749,12 @@ function buildNoteRows(note, hideDone, keepLines, fav) {
   let contentRows = 0
   let lastWasSpacer = true
 
+  let more = false
   for (let i = 0; i < lines.length; i++) {
+    if (limit && rows.length >= limit) {
+      more = true
+      break
+    }
     const task = taskByLine[i]
     if (task) {
       if (hideDone && task.checked && !keepLines[i]) continue
@@ -740,6 +837,7 @@ function buildNoteRows(note, hideDone, keepLines, fav) {
     })
   }
 
+  if (more) rows.push(actionRow('expand', t('show_more'), 'more'))
   rows.push(actionRow('text', t('append_text'), 'append-text'))
   rows.push(actionRow('edit', t('edit_all'), 'edit-all'))
   rows.push(fav ? actionRow('star', t('fav_remove'), 'fav') : actionRow('star_off', t('fav_add'), 'fav'))
@@ -938,6 +1036,19 @@ Page(
       sortMode: 'custom',
       usage: {},
       openSeq: 0,
+      listFor: '', // o que a lista atual mostra: 'home' ou o caminho da nota
+      listTheme: '',
+      listH: 0,
+      listRows: [],
+      focusAt: 0, // última linha focada pela rolagem
+      scrollY: 0,
+      building: false,
+      painted: 0, // linha com o destaque desenhado
+      paintTimer: null,
+      deferTimer: null,
+      homeTimer: null,
+      lastTouch: 0,
+      rowLimit: NOTE_ROWS,
       lastTap: 0,
       expanded: {},
       homeRows: [],
@@ -954,6 +1065,9 @@ Page(
       changeSeq: 0,
       dirty: false,
       saving: false,
+      session: 0, // muda a cada nota aberta
+      inflight: null, // o que está sendo enviado agora
+      syncPath: '',
       saveTimerSeq: 0,
       saveStatus: '',
 
@@ -966,10 +1080,10 @@ Page(
       choices: [],
       target: null,
       returnTo: 'home',
-      posSeq: 0,
     },
 
     build() {
+      ALIVE = true
       this.state.connected = online()
       migrateFromLocalStorage()
       this.registerKeys()
@@ -985,29 +1099,58 @@ Page(
 
     onDestroy() {
       // Não perde nada se o app for fechado no meio de um salvamento.
-      if (this.state.dirty && this.state.note) this.queueOffline()
+      const fl = this.state.inflight
+      const note = this.state.note
+      if (fl && !(note && note.path === fl.path)) {
+        const f = this.takeFollowup(fl.path)
+        const extra = f ? f.ops : []
+        this.queueItem(fl.path, fl.title, rebase(fl.content, extra), fl.base, fl.allOps.concat(extra), true)
+        draftDel(fl.path)
+      }
+      if (note && (this.state.dirty || (fl && fl.path === note.path))) {
+        if (fl && fl.path === note.path && fl.session !== this.state.session) this.state.ops = fl.ops.concat(this.state.ops)
+        this.queueOffline()
+      }
       this.persistPosition()
+      storage.flush()
+      ALIVE = false
+      cancelAll()
+      try {
+        offKey()
+      } catch (e) {}
       try {
         removeListener()
       } catch (e) {}
-      this.clearScreen()
+      if (this.state.keyboardActive) {
+        try {
+          deleteKeyboard()
+        } catch (e) {}
+      }
+      // o sistema libera os widgets junto com a página
+      this.state.widgets = []
+      this.state.list = null
+      this.state.subtitle = null
     },
 
     // ------------------------------------------------------------ widgets
 
-    /** Executa depois do evento atual; ignora toques repetidos em menos de 350 ms. */
+    /**
+     * Ação de toque ou tecla: roda depois do evento atual (nunca de dentro do callback nativo)
+     * e ignora repetição em menos de 350 ms — SELECT pode chegar como tecla e como toque.
+     */
     later(fn) {
       const now = Date.now()
-      if (now - (this.state.lastTap || 0) < 350) return
+      this.state.lastTouch = now
+      if (now - this.state.lastTap < 350) return
       this.state.lastTap = now
-      setTimeout(() => {
-        try {
-          fn()
-        } catch (e) {
-          logger.log('later: ' + safeText(e && e.message))
-          this.renderHome()
-        }
-      }, 10)
+      after(10, fn)
+    },
+
+    /** Só tira do callback nativo; se vier outra antes de rodar, vale a última. */
+    defer(fn) {
+      this.state.lastTouch = Date.now()
+      cancel(this.state.deferTimer)
+      this.state.deferTimer = after(10, fn)
     },
 
     add(type, opts) {
@@ -1017,6 +1160,8 @@ Page(
     },
 
     clearScreen() {
+      cancel(this.state.paintTimer)
+      this.state.listFor = ''
       const ws = this.state.widgets
       for (let i = ws.length - 1; i >= 0; i--) {
         try {
@@ -1028,7 +1173,113 @@ Page(
       this.state.subtitle = null
     },
 
+    /** Cria a lista da tela atual (que = 'home' ou o caminho da nota). */
+    createList(what, rows, index, items, space, onFocus, onClick) {
+      const ranges = typeRanges(rows)
+      const focus = (list, i, on) => {
+        if (!on || this.state.building) return
+        this.state.focusAt = i
+        this.state.scrollY = 0
+        onFocus(i)
+      }
+      this.state.building = true
+      try {
+        this.state.list = this.add(widget.SCROLL_LIST, {
+          x: LIST.x,
+          y: LIST.y,
+          w: LIST.w,
+          h: LIST.h,
+          item_space: space,
+          item_common_focus: false,
+          item_config: items,
+          item_config_count: items.length,
+          data_array: rows,
+          data_count: rows.length,
+          data_type_config: ranges,
+          data_type_config_count: ranges.length,
+          enable_scroll_bar: true,
+          view_index: Math.max(0, index - 1),
+          item_focus_change_func: focus,
+          item_key_focus_change_func: focus,
+          item_click_func: (list, i) => {
+            onFocus(i)
+            this.later(() => {
+              if (this.state.listFor === what) onClick(i)
+            })
+          },
+        })
+      } finally {
+        this.state.building = false
+      }
+      this.state.listFor = what
+      this.state.listRows = rows
+      this.state.focusAt = index
+      this.state.scrollY = 0
+      this.state.listTheme = THEME.hex
+      this.state.listH = heightOf(rows, rows.length, space)
+      this.state.painted = index
+    },
+
+    /**
+     * Troca os dados da lista que já está na tela, sem destruir e recriar (abrir/recolher pasta,
+     * atualização vinda do celular). Devolve false se não der: aí a tela é refeita.
+     */
+    updateList(what, rows, index, space) {
+      if (!this.state.list || this.state.listFor !== what || this.state.listTheme !== THEME.hex) return false
+      if (prop.UPDATE_DATA === undefined) return false
+      cancel(this.state.paintTimer)
+      // A lista mantém a posição da rolagem: se encolheu, garante espaço para ela
+      // não ficar "além do fim" (tela vazia).
+      let total = heightOf(rows, rows.length, space)
+      const old = this.state.listRows
+      const y = Math.max(this.state.scrollY, heightOf(old, Math.min(this.state.focusAt, old.length), space), heightOf(rows, index, space))
+      if (total < this.state.listH && this.state.listH > LIST.h) {
+        const need = y + LIST.h
+        while (total < need) {
+          rows.push({ typeId: T.BOTTOM, kind: 'spacer' })
+          total += ROW_H[T.BOTTOM] + space
+        }
+      }
+      const ranges = typeRanges(rows)
+      this.state.building = true
+      try {
+        this.state.list.setProperty(prop.UPDATE_DATA, {
+          data_type_config: ranges,
+          data_type_config_count: ranges.length,
+          data_array: rows,
+          data_count: rows.length,
+          on_page: 1,
+        })
+      } catch (e) {
+        return false
+      } finally {
+        this.state.building = false
+      }
+      this.state.listH = total
+      this.state.listRows = rows
+      this.state.focusAt = index
+      this.state.scrollY = y
+      this.state.painted = index
+      return true
+    },
+
+    /** Move o destaque quando a rolagem para, em vez de redesenhar duas linhas a cada passo. */
+    paintSoon() {
+      cancel(this.state.paintTimer)
+      this.state.paintTimer = after(90, () => {
+        const home = this.state.listFor === 'home'
+        const rows = home ? this.state.homeRows : this.state.rows
+        const i = home ? this.state.homeIndex : this.state.noteIndex
+        const prev = this.state.painted
+        if (!this.state.list || i === prev) return
+        this.state.painted = i
+        this.updateRow(rows, prev, false)
+        this.updateRow(rows, i, true)
+      })
+    },
+
     header(title, subtitle) {
+      this.state.subText = safeText(subtitle)
       this.add(widget.TEXT, {
         x: 70,
         y: 20,
@@ -1108,6 +1359,8 @@ Page(
       } else {
         return
       }
+      if (text === this.state.subText) return
+      this.state.subText = text
       try {
         w.setProperty(prop.TEXT, text)
       } catch (e) {}
@@ -1131,18 +1384,21 @@ Page(
             const n = this.state.choices.length
             if ((k === KEY_UP || k === KEY_DOWN) && ev === KEY_EVENT_CLICK) {
               this.state.choice = (this.state.choice + (k === KEY_DOWN ? 1 : n - 1)) % n
-              this.renderChoose()
+              this.defer(() => this.state.screen === 'choose' && this.renderChoose())
             } else if (k === KEY_SELECT && ev === KEY_EVENT_CLICK) {
-              this.pickChoice(this.state.choice)
+              const pick = this.state.choice
+              this.later(() => this.state.screen === 'choose' && this.pickChoice(pick))
             } else if (k === KEY_BACK && ev === KEY_EVENT_CLICK) {
-              this.closeChoose()
+              this.defer(() => this.state.screen === 'choose' && this.closeChoose())
             }
             return true
           }
 
           if (k === KEY_BACK && ev === KEY_EVENT_CLICK) {
             if (s === 'note' || s === 'message') {
-              this.leaveNote()
+              this.defer(() => {
+                if (this.state.screen === 'note' || this.state.screen === 'message') this.leaveNote()
+              })
               return true
             }
             return false
@@ -1150,11 +1406,11 @@ Page(
 
           if (k === KEY_SELECT && ev === KEY_EVENT_CLICK) {
             if (s === 'home') {
-              this.activateHomeRow(this.state.homeIndex)
+              this.later(() => this.state.listFor === 'home' && this.activateHomeRow(this.state.homeIndex))
               return true
             }
             if (s === 'note') {
-              this.activateNoteRow(this.state.noteIndex)
+              this.later(() => this.state.screen === 'note' && this.activateNoteRow(this.state.noteIndex))
               return true
             }
           }
@@ -1162,22 +1418,22 @@ Page(
           if (k === KEY_SELECT && ev === KEY_EVENT_LONG_PRESS) {
             if (s === 'home') {
               const row = this.state.homeRows[this.state.homeIndex]
-              if (row && row.kind === 'note') this.noteOptions(row.path)
+              if (row && row.kind === 'note') this.later(() => this.noteOptions(row.path))
               return true
             }
             if (s === 'note') {
-              this.addTask()
+              this.later(() => this.addTask())
               return true
             }
           }
 
           if (k === KEY_SHORTCUT && ev === KEY_EVENT_CLICK) {
             if (s === 'home') {
-              this.createNote()
+              this.later(() => this.createNote())
               return true
             }
             if (s === 'note') {
-              this.addTask()
+              this.later(() => this.addTask())
               return true
             }
           }
@@ -1189,11 +1445,12 @@ Page(
     registerConnection() {
       try {
         addListener((status) => {
+          if (!ALIVE) return
           const was = this.state.connected
           this.state.connected = Boolean(status)
           this.updateSubtitle()
           // voltou a conexão: envia o que está pendente; a lista só é refeita se faz tempo
-          if (this.state.connected) this.maybeRefresh(!was && Date.now() - this.state.lastRefresh > 15000)
+          if (this.state.connected) after(500, () => this.maybeRefresh(!was && Date.now() - this.state.lastRefresh > 15000))
         })
       } catch (e) {
         logger.log('BLE listener indisponível')
@@ -1225,12 +1482,15 @@ Page(
         return result
       })
 
-      return Promise.race([
-        req,
-        new Promise((resolve, reject) => {
-          setTimeout(() => reject(new Error('TIMEOUT')), timeoutMs || 15000)
-        }),
-      ])
+      // Cancela o limite de tempo assim que responde e não entrega nada se o app já fechou.
+      return new Promise((resolve, reject) => {
+        const timer = after(timeoutMs || 15000, () => reject(new Error('TIMEOUT')))
+        const end = (fn) => (v) => {
+          cancel(timer)
+          if (ALIVE) fn(v)
+        }
+        req.then(end(resolve), end(reject))
+      })
     },
 
     // ------------------------------------------------------------ início
@@ -1344,7 +1604,7 @@ Page(
           }
 
           // Só redesenha a lista se algo mudou e você não está digitando.
-          if (this.state.screen === 'home' && changed && !this.state.keyboardActive) this.renderHome()
+          if (this.state.screen === 'home' && changed) this.refreshHomeSoon()
           else this.updateSubtitle()
 
           this.preloadChanged()
@@ -1392,21 +1652,22 @@ Page(
           return
         }
         // não disputa a conexão enquanto você digita, salva ou abre uma nota
-        if (this.state.keyboardActive || this.state.saving || this.state.screen === 'message') {
-          setTimeout(next, 800)
+        const busy = this.state.keyboardActive || this.state.saving || this.state.refreshing || this.state.screen === 'message'
+        if (busy || Date.now() - this.state.lastTouch < 1500) {
+          after(1000, next)
           return
         }
         const n = queue.shift()
         if (this.state.note && this.state.note.path === n.path) {
-          setTimeout(next, 50)
+          after(50, next)
           return
         }
         this.api('NOTE_GET', { path: n.path, v: safeText(n.v) }, 15000)
           .then((data) => cacheSet(n.path, normalizeNote(data)))
           .catch(() => {})
-          .then(() => setTimeout(next, 250))
+          .then(() => after(500, next))
       }
-      setTimeout(next, 500)
+      after(2000, next)
     },
 
     buildHomeRows() {
@@ -1487,17 +1748,16 @@ Page(
     },
 
     renderHome() {
-      this.clearScreen()
+      const inPlace = this.state.screen === 'home' && this.state.listFor === 'home'
+      cancel(this.state.homeTimer)
+      this.stashNote()
       this.state.screen = 'home'
-      this.state.note = null
-      storage.setItem(STORAGE.LAST_SCREEN, 'home')
+      if (storage.getItem(STORAGE.LAST_SCREEN, '') !== 'home') storage.setItem(STORAGE.LAST_SCREEN, 'home')
 
-      this.header('Cofre', '')
       const rows = this.buildHomeRows().rows
-
       // Por padrão foca a primeira nota.
       let index = this.state.homeIndex
-      if (!index || !isFocusable(rows[index])) {
+      if ((!index && !inPlace) || !isFocusable(rows[index])) {
         index = rows.findIndex((r) => r.kind === 'note' || r.kind === 'folder')
         if (index < 0) index = 0
       }
@@ -1505,43 +1765,41 @@ Page(
       rows[index] = setRowSelected(rows[index], true)
       this.state.homeRows = rows
 
-      const ranges = typeRanges(rows)
-      const items = homeItems()
-      this.state.list = this.add(widget.SCROLL_LIST, {
-        x: LIST.x,
-        y: LIST.y,
-        w: LIST.w,
-        h: LIST.h,
-        item_space: 8,
-        item_common_focus: false,
-        item_config: items,
-        item_config_count: items.length,
-        data_array: rows,
-        data_count: rows.length,
-        data_type_config: ranges,
-        data_type_config_count: ranges.length,
-        enable_scroll_bar: true,
-        view_index: Math.max(0, index - 1),
-        item_focus_change_func: (list, i, focus) => focus && this.selectHome(i),
-        item_key_focus_change_func: (list, i, focus) => focus && this.selectHome(i),
-        item_click_func: (list, i) => {
-          this.selectHome(i)
-          // troca de tela fora do callback da lista (apagar a lista dentro dele deixa a tela preta)
-          this.later(() => this.activateHomeRow(i))
-        },
-      })
-
+      if (!inPlace || !this.updateList('home', rows, index, 8)) {
+        this.clearScreen()
+        this.header('Cofre', '')
+        this.createList('home', rows, index, homeItems(), 8, (i) => this.selectHome(i), (i) => this.activateHomeRow(i))
+      }
       this.updateSubtitle()
     },
 
+    /** Atualização vinda do celular: espera você parar de mexer e mantém a linha escolhida. */
+    refreshHomeSoon() {
+      cancel(this.state.homeTimer)
+      this.state.homeTimer = after(300, () => {
+        if (this.state.screen !== 'home') return
+        if (this.state.keyboardActive || Date.now() - this.state.lastTouch < 1200) {
+          this.refreshHomeSoon()
+          return
+        }
+        const key = (x) => (x ? x.kind + '|' + (x.path || x.action || '') : '')
+        const want = key(this.state.homeRows[this.state.homeIndex])
+        const at = this.state.homeIndex
+        let best = -1
+        this.buildHomeRows().rows.forEach((x, i) => {
+          if (key(x) === want && (best < 0 || Math.abs(i - at) < Math.abs(best - at))) best = i
+        })
+        if (best >= 0) this.state.homeIndex = best
+        this.renderHome()
+      })
+    },
+
     selectHome(i) {
-      const rows = this.state.homeRows
-      const prev = this.state.homeIndex
-      if (i === prev || !isFocusable(rows[i])) return
+      this.state.lastTouch = Date.now()
+      if (i === this.state.homeIndex || !isFocusable(this.state.homeRows[i])) return
       this.state.homeIndex = i
-      this.updateRow(rows, prev, false)
-      this.updateRow(rows, i, true)
-      this.schedulePosition(STORAGE.HOME_INDEX, i)
+      this.paintSoon()
+      storage.setItem(STORAGE.HOME_INDEX, i)
     },
 
     updateRow(rows, i, selected) {
@@ -1594,6 +1852,7 @@ Page(
 
     openNote(meta) {
       const path = safeText(meta.path)
+      this.stashNote()
       const draft = draftGet(path)
       const cached = draft ? null : cacheGet(path)
       const source = draft || cached
@@ -1606,6 +1865,8 @@ Page(
       storage.setItem(STORAGE.USAGE, this.state.usage)
 
       this.resetEditState()
+      // o rascunho já traz o que ficou para enviar desta nota
+      if (draft) this.takeFollowup(path)
 
       if (source) {
         this.state.note = normalizeNote(Object.assign({}, source, { path, title: meta.title || source.title }))
@@ -1656,11 +1917,13 @@ Page(
     },
 
     resetEditState() {
+      this.state.session++
       this.state.ops = []
       this.state.changeSeq = 0
       this.state.dirty = false
       this.state.saveStatus = ''
       this.state.keepLines = {}
+      this.state.rowLimit = NOTE_ROWS
       this.state.saveTimerSeq++
     },
 
@@ -1702,6 +1965,10 @@ Page(
       this.dropLocal(path)
       this.state.notes = this.state.notes.filter((n) => n.path !== path)
       this.saveNotesList()
+      if (this.state.note && this.state.note.path !== path) {
+        showToast({ content: t('deleted_on_phone') }) // você já está em outra nota: não atrapalha
+        return
+      }
       this.resetEditState()
       showToast({ content: t('deleted_on_phone') })
       this.renderHome()
@@ -1713,59 +1980,37 @@ Page(
 
     // ------------------------------------------------------------ tela da nota
 
-    renderNote() {
+    /** jump=true: vai até a linha escolhida em vez de manter a rolagem. */
+    renderNote(jump) {
       const note = this.state.note
       if (!note) {
         this.renderHome()
         return
       }
-      this.clearScreen()
+      const inPlace = !jump && this.state.screen === 'note' && this.state.listFor === note.path
       this.state.screen = 'note'
 
       const meta = this.noteMeta(note.path)
-      const rows = buildNoteRows(note, this.state.hideDone, this.state.keepLines, meta && meta.fav)
+      const rows = buildNoteRows(note, this.state.hideDone, this.state.keepLines, meta && meta.fav, this.state.rowLimit)
       const index = clampIndex(this.state.noteIndex, rows.length - 1)
       this.state.noteIndex = index
       rows[index] = setRowSelected(rows[index], true)
       this.state.rows = rows
 
-      this.header(note.title || t('note'), '')
-
-      const ranges = typeRanges(rows)
-      const items = noteItems()
-      this.state.list = this.add(widget.SCROLL_LIST, {
-        x: LIST.x,
-        y: LIST.y,
-        w: LIST.w,
-        h: LIST.h,
-        item_space: 5,
-        item_common_focus: false,
-        item_config: items,
-        item_config_count: items.length,
-        data_array: rows,
-        data_count: rows.length,
-        data_type_config: ranges,
-        data_type_config_count: ranges.length,
-        enable_scroll_bar: true,
-        view_index: Math.max(0, index - 1),
-        item_focus_change_func: (list, i, focus) => focus && this.selectNoteRow(i),
-        item_key_focus_change_func: (list, i, focus) => focus && this.selectNoteRow(i),
-        item_click_func: (list, i) => {
-          this.selectNoteRow(i)
-          this.later(() => this.activateNoteRow(i))
-        },
-      })
-
+      if (!inPlace || !this.updateList(note.path, rows, index, 5)) {
+        this.clearScreen()
+        this.header(note.title || t('note'), '')
+        this.createList(note.path, rows, index, noteItems(), 5, (i) => this.selectNoteRow(i), (i) => this.activateNoteRow(i))
+      }
       this.updateSubtitle()
     },
 
     selectNoteRow(i) {
-      const prev = this.state.noteIndex
-      if (i === prev) return
+      this.state.lastTouch = Date.now()
+      if (i === this.state.noteIndex || !this.state.rows[i]) return
       this.state.noteIndex = i
-      this.updateRow(this.state.rows, prev, false)
-      this.updateRow(this.state.rows, i, true)
-      if (this.state.note) this.schedulePosition(indexKey(this.state.note.path), i)
+      this.paintSoon()
+      if (this.state.note) storage.setItem(indexKey(this.state.note.path), i)
     },
 
     activateNoteRow(i) {
@@ -1777,7 +2022,11 @@ Page(
       else if (row.action === 'edit-all') this.editAll()
       else if (row.action === 'fav') this.toggleFav(this.state.note.path)
       else if (row.action === 'delete') this.confirmDelete(this.state.note.path, 'note')
-      else if (row.action === 'toggle-done') {
+      else if (row.action === 'more') {
+        this.state.rowLimit += NOTE_ROWS
+        this.state.noteIndex = i
+        this.renderNote()
+      } else if (row.action === 'toggle-done') {
         this.state.hideDone = !this.state.hideDone
         this.state.keepLines = {}
         storage.setItem(hideKey(this.state.note.path), this.state.hideDone)
@@ -1811,7 +2060,7 @@ Page(
       try {
         this.state.list.setProperty(prop.UPDATE_ITEM, { index: rowIndex, item_data: updated })
       } catch (e) {
-        this.renderNote()
+        this.renderNote(true)
       }
 
       this.changed({ t: 'toggle', text: safeText(m[3]).trim(), checked })
@@ -1826,12 +2075,13 @@ Page(
         onComplete: (kb, result) => {
           this.state.keyboardActive = false
           deleteKeyboard()
-          done(result && typeof result.data !== 'undefined' ? safeText(result.data) : '')
+          const text = result && typeof result.data !== 'undefined' ? safeText(result.data) : ''
+          after(10, () => done(text))
         },
         onCancel: () => {
           this.state.keyboardActive = false
           deleteKeyboard()
-          if (cancelled) cancelled()
+          if (cancelled) after(10, cancelled)
         },
       })
     },
@@ -1858,10 +2108,10 @@ Page(
       const note = this.state.note
       this.state.note = normalizeNote(Object.assign({}, note, { content: appendLine(note.content, line) }))
       const meta = this.noteMeta(note.path)
-      const rows = buildNoteRows(this.state.note, this.state.hideDone, this.state.keepLines, meta && meta.fav)
+      const rows = buildNoteRows(this.state.note, this.state.hideDone, this.state.keepLines, meta && meta.fav, this.state.rowLimit)
       // Rola até a linha recém-adicionada (antes dos botões finais).
       this.state.noteIndex = Math.max(0, rows.length - 6)
-      this.renderNote()
+      this.renderNote(true)
       this.changed({ t: 'append', line })
     },
 
@@ -1910,9 +2160,9 @@ Page(
 
     scheduleSave(ms) {
       const seq = ++this.state.saveTimerSeq
-      setTimeout(() => {
+      after(ms, () => {
         if (seq === this.state.saveTimerSeq) this.saveNow()
-      }, ms)
+      })
     },
 
     writeDraft() {
@@ -1939,6 +2189,11 @@ Page(
       this.writeDraft()
 
       const path = note.path
+      if (this.state.syncPath === path) {
+        this.scheduleSave(800) // a fila offline está enviando esta mesma nota
+        return Promise.resolve(false)
+      }
+      const session = this.state.session
       const sentContent = note.content
       const sentSeq = this.state.changeSeq
       const sentOps = this.state.ops.slice()
@@ -1949,16 +2204,18 @@ Page(
 
       this.state.saving = true
       this.state.sentCount = sentOps.length
+      this.state.inflight = { path, title: note.title, content: sentContent, base, ops: sentOps, allOps, session }
       this.setSaveStatus(t('saving'))
 
       return this.pushSave(path, sentContent, base, allOps, 0)
         .then((res) => {
           this.state.saving = false
+          this.state.inflight = null
           removeFromOutbox(path)
 
           // Se o usuário saiu desta nota enquanto salvava, só atualiza o cache.
           const current = this.state.note && this.state.note.path === path ? this.state.note : null
-          const remaining = current ? this.state.ops.slice(sentOps.length) : []
+          const remaining = !current ? [] : session === this.state.session ? this.state.ops.slice(sentOps.length) : this.state.ops
           let finalContent = res.content
           if (remaining.length) finalContent = rebase(res.content, remaining)
 
@@ -1970,15 +2227,16 @@ Page(
             const f = this.takeFollowup(path)
             if (f && f.ops.length) {
               this.queueItem(path, f.title, rebase(res.content, f.ops), res.v, f.ops)
-              this.syncOutbox()
             }
             this.updateNoteMeta(path, res)
+            if (this.state.note && this.state.dirty) this.scheduleSave(400) // outra nota esperando a vez
+            this.syncOutbox()
             return true
           }
 
           current.v = res.v
           this.state.ops = remaining
-          if (this.state.changeSeq === sentSeq) {
+          if (session === this.state.session ? this.state.changeSeq === sentSeq : !remaining.length) {
             this.state.dirty = false
             draftDel(path)
           }
@@ -2001,11 +2259,13 @@ Page(
         })
         .catch((e) => {
           this.state.saving = false
+          this.state.inflight = null
           if (isMissingNoteError(e)) {
             this.noteWasDeleted(path)
             return false
           }
           if (this.state.note && this.state.note.path === path) {
+            if (session !== this.state.session) this.state.ops = sentOps.concat(this.state.ops)
             this.queueOffline()
           } else {
             // Saiu da nota durante o envio: guarda tudo para sincronizar depois.
@@ -2013,6 +2273,7 @@ Page(
             const extra = f ? f.ops : []
             this.queueItem(path, note.title, rebase(sentContent, extra), base, allOps.concat(extra), true)
             draftDel(path)
+            if (this.state.note && this.state.dirty) this.scheduleSave(400)
           }
           return false
         })
@@ -2076,14 +2337,28 @@ Page(
       const step = () => {
         const items = getOutbox()
         // Nota aberta e sendo editada agora: o salvamento automático cuida dela.
-        const item = items.find((i) => !(this.state.note && this.state.dirty && i.path === this.state.note.path))
+        const item = items.find((i) => !(this.state.note && this.state.dirty && i.path === this.state.note.path) && !(this.state.inflight && this.state.inflight.path === i.path))
         if (!item || !online()) {
           this.state.syncing = false
           this.updateSubtitle()
           return Promise.resolve(true)
         }
-        return this.pushSave(item.path, item.content, item.baseV, item.ops || [], 0)
+        const sent = (item.ops || []).slice()
+        this.state.syncPath = item.path
+        return this.pushSave(item.path, item.content, item.baseV, sent, 0)
           .then((res) => {
+            this.state.syncPath = ''
+            const now = outboxFor(item.path)
+            const extra = now ? (now.ops || []).slice(sent.length) : []
+            if (extra.length) {
+              // você editou de novo enquanto enviava: o que falta continua na fila
+              now.ops = extra
+              now.baseV = res.v
+              now.content = rebase(res.content, extra)
+              setOutbox(getOutbox())
+              cacheSet(item.path, { path: item.path, title: item.title, content: now.content, v: res.v })
+              return step()
+            }
             removeFromOutbox(item.path)
             cacheSet(item.path, { path: item.path, title: item.title, content: res.content, v: res.v })
             if (this.state.note && this.state.note.path === item.path && !this.state.dirty) {
@@ -2096,6 +2371,7 @@ Page(
             return step()
           })
           .catch((e) => {
+            this.state.syncPath = ''
             if (isMissingNoteError(e)) {
               removeFromOutbox(item.path)
               this.dropLocal(item.path)
@@ -2123,40 +2399,40 @@ Page(
       n.completed = done
       if (res && res.v) n.v = res.v
       this.saveNotesList()
+      if (this.state.screen === 'home') this.refreshHomeSoon()
     },
 
-    leaveNote() {
+    /** Antes de trocar de nota ou de tela: salva ou guarda o que falta enviar. */
+    stashNote() {
       if (this.state.note) {
         this.persistPosition()
         if (this.state.dirty) {
           this.state.saveTimerSeq++
-          if (this.state.saving) {
+          const fl = this.state.inflight
+          if (fl && fl.path === this.state.note.path) {
             // O envio em andamento não contém as últimas mudanças: guarda para depois.
-            this.state.followup = {
-              path: this.state.note.path,
-              title: this.state.note.title,
-              ops: this.state.ops.slice(this.state.sentCount || 0),
-            }
+            const ops = fl.session === this.state.session ? this.state.ops.slice(this.state.sentCount || 0) : this.state.ops
+            this.state.followup = { path: fl.path, title: this.state.note.title, ops }
+            this.state.ops = ops
             this.writeDraft()
+          } else if (this.state.saving || this.state.syncPath === this.state.note.path) {
+            this.queueOffline() // outra nota está sendo enviada: esta vai pela fila
           } else {
             this.saveNow()
           }
         }
       }
       this.state.note = null
+      this.state.dirty = false
+    },
+
+    leaveNote() {
       this.renderHome()
     },
 
     persistPosition() {
       storage.setItem(STORAGE.HOME_INDEX, this.state.homeIndex || 0)
       if (this.state.note) storage.setItem(indexKey(this.state.note.path), this.state.noteIndex || 0)
-    },
-
-    schedulePosition(k, v) {
-      const seq = ++this.state.posSeq
-      setTimeout(() => {
-        if (seq === this.state.posSeq) storage.setItem(k, v)
-      }, 800)
     },
 
     // ------------------------------------------------------------ criar
@@ -2204,19 +2480,21 @@ Page(
             .then((r) => {
               cacheSet(r.path, { path: r.path, title: r.title, content: content || '', v: safeText(r.v) })
               const note = this.addNoteToList(r)
+              // só abre sozinha se você continuou na lista
+              if (this.state.screen !== 'home' || this.state.keyboardActive) return
               this.state.homeIndex = 0
               this.openNote(note)
             })
             .catch((e) => showToast({ content: errText(e, 'create_error') }))
         }
-        setTimeout(() => {
+        after(350, () => {
           showToast({ content: t('type_text') })
           this.keyboard(
             '',
             (body) => finish(body.trim()),
             () => finish('')
           )
-        }, 350)
+        })
       })
     },
 
@@ -2336,6 +2614,7 @@ Page(
         return
       }
       this.message('Cofre', t('archiving'))
+      this.state.screen = 'message'
       this.api('NOTE_ARCHIVE', { path, on }, 20000)
         .then((r) => {
           const dest = safeText(r && r.path) || path
@@ -2351,13 +2630,15 @@ Page(
             storage.setItem(STORAGE.USAGE, this.state.usage)
           }
           this.saveNotesList()
-          this.state.homeIndex = 0
           showToast({ content: on ? t('archived_ok') : t('unarchived_ok') })
+          if (this.state.screen === 'home') this.refreshHomeSoon()
+          if (this.state.screen !== 'message') return
+          this.state.homeIndex = 0
           this.renderHome()
         })
         .catch((e) => {
           showToast({ content: errText(e, 'failed') })
-          this.closeChoose()
+          if (this.state.screen === 'message') this.closeChoose()
         })
     },
 
@@ -2374,6 +2655,7 @@ Page(
         return
       }
       this.message('Cofre', t('deleting'))
+      this.state.screen = 'message'
       this.api('NOTE_DELETE', { path: note.path }, 20000)
         .then(() => {
           removeFromOutbox(note.path)
@@ -2384,13 +2666,15 @@ Page(
           }
           this.state.notes = this.state.notes.filter((n) => n.path !== note.path)
           this.saveNotesList()
-          this.state.homeIndex = 0
           showToast({ content: t('moved_trash') })
+          if (this.state.screen === 'home') this.refreshHomeSoon()
+          if (this.state.screen !== 'message') return
+          this.state.homeIndex = 0
           this.renderHome()
         })
         .catch((e) => {
           showToast({ content: errText(e, 'delete_error') })
-          this.closeChoose()
+          if (this.state.screen === 'message') this.closeChoose()
         })
     },
   })

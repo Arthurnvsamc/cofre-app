@@ -1,4 +1,4 @@
-# Cofre no relógio (Amazfit T-Rex 3) — versão 2.2
+# Cofre no relógio (Amazfit T-Rex 3) — versão 2.4
 
 Esta versão foi feita a partir do app que você já usava, o **Obsidian Notes 0.5.2**. Ela mantém as mesmas telas, o teclado, os botões físicos, o salvamento automático e a fila offline. A diferença é que não precisa mais do **Obsidian Bridge**: o app Zepp no celular fala direto com o repositório `minhas-notas` no GitHub, o mesmo usado pelo Cofre no navegador.
 
@@ -36,6 +36,11 @@ Relógio ⇄ Bluetooth ⇄ app Zepp (serviço do Cofre) ⇄ internet ⇄ GitHub 
 - As notas arquivadas (pasta `Arquivo/`, a mesma do app web) ficam numa seção **Arquivo** no fim da lista, recolhida. Toque para abrir.
 - Segurar SELECT numa nota → **ARQUIVAR** (ou **DESARQUIVAR**, se ela já estiver no Arquivo). Precisa de conexão com o celular.
 - Notas arquivadas saem dos favoritos da lista (voltam ao desarquivar).
+
+**Estabilidade (2.4)**
+- Abrir ou recolher pasta troca os dados da lista na tela, sem destruir e recriar a lista.
+- Toques e teclas mudam de tela depois do evento, nunca de dentro dele. Ao fechar o app, temporizadores e respostas atrasadas são descartados.
+- Notas longas mostram 150 linhas por vez, com **Mostrar mais** no fim.
 
 ## Botões físicos
 
