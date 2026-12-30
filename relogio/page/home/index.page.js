@@ -14,7 +14,6 @@ import { LocalStorage } from '@zos/storage'
 import { readFileSync, writeFileSync, rmSync } from '@zos/fs'
 import {
   onKey,
-  offKey,
   KEY_BACK,
   KEY_SELECT,
   KEY_UP,
@@ -49,28 +48,50 @@ const disk = new LocalStorage() // só preferências pequenas
 // respostas atrasadas do celular são ignoradas (desenhar numa página fechada derruba o relógio).
 
 let ALIVE = false
-const TIMERS = {}
+const VERSION = '2.4.1'
 
-function after(ms, fn) {
-  const id = setTimeout(() => {
-    delete TIMERS[id]
-    if (!ALIVE) return
+/** Mostra o erro na tela (no máximo um a cada 5 s): sem isso o app só "não faz nada". */
+let lastFail = 0
+function fail(where, e) {
+  const m = where + ': ' + String((e && e.message) || e)
+  logger.log(m)
+  if (!ALIVE || Date.now() - lastFail < 5000) return
+  lastFail = Date.now()
+  try {
+    showToast({ content: 'Erro ' + m })
+  } catch (x) {}
+}
+/** Protege um callback nativo: um erro nele não pode matar os próximos toques. */
+function safe(where, fn, def) {
+  return (...args) => {
+    if (!ALIVE) return def
     try {
-      fn()
+      return fn(...args)
     } catch (e) {
-      logger.log('timer: ' + String((e && e.message) || e))
+      fail(where, e)
+      return def
+    }
+  }
+}
+
+// Não usa o valor devolvido por setTimeout: no relógio ele não é garantidamente um número.
+// Cancelar é só esvaziar a tarefa; o temporizador dispara e não faz nada.
+function after(ms, fn) {
+  const job = { fn }
+  setTimeout(() => {
+    const f = job.fn
+    job.fn = null
+    if (!f || !ALIVE) return
+    try {
+      f()
+    } catch (e) {
+      fail('timer', e)
     }
   }, ms)
-  TIMERS[id] = id
-  return id
+  return job
 }
-function cancel(id) {
-  if (id === null || id === undefined || TIMERS[id] === undefined) return
-  clearTimeout(TIMERS[id])
-  delete TIMERS[id]
-}
-function cancelAll() {
-  Object.keys(TIMERS).forEach((k) => cancel(k))
+function cancel(job) {
+  if (job) job.fn = null
 }
 
 // Preferências: junta as gravações e escreve na memória do relógio só quando você para um
@@ -1114,10 +1135,6 @@ Page(
       this.persistPosition()
       storage.flush()
       ALIVE = false
-      cancelAll()
-      try {
-        offKey()
-      } catch (e) {}
       try {
         removeListener()
       } catch (e) {}
@@ -1126,10 +1143,7 @@ Page(
           deleteKeyboard()
         } catch (e) {}
       }
-      // o sistema libera os widgets junto com a página
-      this.state.widgets = []
-      this.state.list = null
-      this.state.subtitle = null
+      this.clearScreen()
     },
 
     // ------------------------------------------------------------ widgets
@@ -1176,12 +1190,13 @@ Page(
     /** Cria a lista da tela atual (que = 'home' ou o caminho da nota). */
     createList(what, rows, index, items, space, onFocus, onClick) {
       const ranges = typeRanges(rows)
-      const focus = (list, i, on) => {
+      const focus = safe('foco', (list, i, on) => {
         if (!on || this.state.building) return
         this.state.focusAt = i
         this.state.scrollY = 0
         onFocus(i)
-      }
+      })
+      this.state.listFor = what
       this.state.building = true
       try {
         this.state.list = this.add(widget.SCROLL_LIST, {
@@ -1201,17 +1216,16 @@ Page(
           view_index: Math.max(0, index - 1),
           item_focus_change_func: focus,
           item_key_focus_change_func: focus,
-          item_click_func: (list, i) => {
+          item_click_func: safe('toque', (list, i) => {
             onFocus(i)
             this.later(() => {
               if (this.state.listFor === what) onClick(i)
             })
-          },
+          }),
         })
       } finally {
         this.state.building = false
       }
-      this.state.listFor = what
       this.state.listRows = rows
       this.state.focusAt = index
       this.state.scrollY = 0
@@ -1375,7 +1389,7 @@ Page(
 
     registerKeys() {
       onKey({
-        callback: (k, ev) => {
+        callback: safe('tecla', (k, ev) => {
           if (this.state.keyboardActive) return false
           const s = this.state.screen
 
@@ -1438,7 +1452,7 @@ Page(
             }
           }
           return false
-        },
+        }, false),
       })
     },
 
@@ -1742,7 +1756,7 @@ Page(
         }
       }
 
-      rows.push(actionRow('refresh', t('refresh'), 'refresh'))
+      rows.push(actionRow('refresh', t('refresh') + '  ·  ' + VERSION, 'refresh'))
       rows.push({ typeId: T.BOTTOM, kind: 'spacer' })
       return { rows, folders }
     },
