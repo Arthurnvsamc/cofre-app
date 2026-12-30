@@ -21,7 +21,7 @@ const store = {
 
 const cofre = createCofre({ fetch: (req) => fetch(req), getSetting: (k) => settingsLib.getItem(k), store })
 
-const METHODS = ['NOTES_LIST', 'NOTE_GET', 'NOTE_SAVE', 'NOTE_CREATE', 'NOTE_DELETE', 'NOTE_FAV']
+const METHODS = ['NOTES_LIST', 'NOTE_GET', 'NOTE_SAVE', 'NOTE_CREATE', 'NOTE_DELETE', 'NOTE_FAV', 'NOTE_ARCHIVE']
 
 AppSideService(
   BaseSideService({

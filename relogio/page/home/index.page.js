@@ -189,6 +189,9 @@ const STR = {
     delete_note: 'Apagar nota', type_title: 'Digite o nome da nota', type_text: 'Agora o texto (ou cancele para deixar vazia)',
     options: 'Opções', fav_btn: '★ FAVORITAR', unfav_btn: 'DESFAVORITAR', delete_opt: 'APAGAR',
     expand_all: 'Expandir todas as pastas', collapse_all: 'Recolher todas as pastas',
+    archive: 'Arquivo', archive_btn: 'ARQUIVAR', unarchive_btn: 'DESARQUIVAR', archiving: 'Arquivando…',
+    archived_ok: 'Nota arquivada.', unarchived_ok: 'Nota desarquivada.', archive_needs_phone: 'Para arquivar, conecte ao celular.',
+    archive_pending: 'Espere a nota terminar de salvar.',
   },
   en: {
     text: 'Text', pending_tag: 'pending', all_done: 'All done!', empty_note: 'Empty note.',
@@ -220,6 +223,9 @@ const STR = {
     delete_note: 'Delete note', type_title: 'Type the note name', type_text: 'Now the text (or cancel to leave it empty)',
     options: 'Options', fav_btn: '★ FAVORITE', unfav_btn: 'UNFAVORITE', delete_opt: 'DELETE',
     expand_all: 'Expand all folders', collapse_all: 'Collapse all folders',
+    archive: 'Archive', archive_btn: 'ARCHIVE', unarchive_btn: 'UNARCHIVE', archiving: 'Archiving…',
+    archived_ok: 'Note archived.', unarchived_ok: 'Note unarchived.', archive_needs_phone: 'Connect to the phone to archive.',
+    archive_pending: 'Wait for the note to finish saving.',
   },
 }
 
@@ -520,6 +526,7 @@ function sortItems(items, list, mode) {
   })
 }
 const baseOf = (p) => safeText(p).split('/').pop()
+const isArchivedPath = (p) => /^Arquivo\//.test(safeText(p))
 
 // ------------------------------------------------------------------ linhas
 
@@ -1391,6 +1398,9 @@ Page(
       getOutbox().forEach((it) => it && (pending[it.path] = true))
       const exp = this.state.expanded
       const tree = buildTree(notes)
+      // Arquivo (notas arquivadas no app web ou no relógio): sai da árvore e vai para o fim, recolhido
+      const arch = tree.dirs.Arquivo || null
+      if (arch) delete tree.dirs.Arquivo
       const folders = allFolderPaths(tree)
 
       const rows = [actionRow('plus', t('new_note'), 'new-note')]
@@ -1416,7 +1426,7 @@ Page(
       }
 
       // Favoritos no topo
-      const favs = sortNotes(notes.filter((n) => n.fav), '★', true)
+      const favs = sortNotes(notes.filter((n) => n.fav && !isArchivedPath(n.path)), '★', true)
       if (favs.length) {
         rows.push(headRow(t('favorites'), 'ui/star_s.png'))
         favs.forEach((n) => rows.push(noteRow(n, false, pending, true)))
@@ -1443,6 +1453,16 @@ Page(
         })
       }
       walk(tree, 0)
+
+      if (arch) {
+        rows.push(headRow(t('archive')))
+        const open = !!exp[arch.path]
+        rows.push(folderRow(arch, 0, open, null))
+        if (open) {
+          sortNotes(arch.notes, arch.path, false).forEach((n) => rows.push(noteRow(n, false, pending, false)))
+          walk(arch, 1)
+        }
+      }
 
       rows.push(actionRow('refresh', t('refresh'), 'refresh'))
       rows.push({ typeId: T.BOTTOM, kind: 'spacer' })
@@ -2196,6 +2216,11 @@ Page(
             this.toggleFav(path)
           },
         },
+        {
+          label: isArchivedPath(path) ? t('unarchive_btn') : t('archive_btn'),
+          color: 0x6b6b78,
+          run: () => this.executeArchive(path, !isArchivedPath(path)),
+        },
         { label: t('delete_opt'), color: COLOR.DANGER, run: () => this.confirmDelete(path, 'home') },
         { label: t('cancel'), color: 0x3a3a44, run: () => this.closeChoose() },
       ]
@@ -2268,6 +2293,49 @@ Page(
       this.state.target = null
       if (this.state.returnTo === 'note' && this.state.note) this.renderNote()
       else this.renderHome()
+    },
+
+    executeArchive(path, on) {
+      const meta = this.noteMeta(path)
+      this.state.target = null
+      if (!meta) {
+        this.renderHome()
+        return
+      }
+      if (!online()) {
+        showToast({ content: t('archive_needs_phone') })
+        this.closeChoose()
+        return
+      }
+      if (outboxFor(path)) {
+        showToast({ content: t('archive_pending') })
+        this.closeChoose()
+        return
+      }
+      this.message('Cofre', t('archiving'))
+      this.api('NOTE_ARCHIVE', { path, on }, 20000)
+        .then((r) => {
+          const dest = safeText(r && r.path) || path
+          const cached = cacheGet(path)
+          this.dropLocal(path)
+          if (cached) cacheSet(dest, Object.assign({}, cached, { path: dest }))
+          meta.path = dest
+          meta.folder = dest.indexOf('/') >= 0 ? dest.slice(0, dest.lastIndexOf('/')) : ''
+          meta.archived = on
+          if (this.state.usage[path]) {
+            this.state.usage[dest] = this.state.usage[path]
+            delete this.state.usage[path]
+            storage.setItem(STORAGE.USAGE, this.state.usage)
+          }
+          this.saveNotesList()
+          this.state.homeIndex = 0
+          showToast({ content: on ? t('archived_ok') : t('unarchived_ok') })
+          this.renderHome()
+        })
+        .catch((e) => {
+          showToast({ content: errText(e, 'failed') })
+          this.closeChoose()
+        })
     },
 
     executeDelete() {

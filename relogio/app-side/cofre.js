@@ -14,6 +14,8 @@ const HUMAN = {
 const hidden = (p) => p.split('/').some((s) => s.charAt(0) === '.')
 const baseName = (p) => p.split('/').pop()
 const noteTitle = (p) => baseName(p).replace(/\.md$/i, '')
+const ARCH = 'Arquivo'
+const ARCH_RE = /^Arquivo\//
 const dirName = (p) => (p.indexOf('/') >= 0 ? p.slice(0, p.lastIndexOf('/')) : '')
 const safeName = (s) => String(s || '').replace(/[\\/:*?"<>|#^[\]]/g, '').replace(/\s+/g, ' ').trim()
 const TASK_RE = /^\s*[-*+]\s+\[([ xX])\]/
@@ -164,8 +166,7 @@ export function createCofre({ fetch, getSetting, store }) {
     const c = cfg()
     const snap = await snapshot(c)
     const meta = await readMeta(c, snap)
-    // notas arquivadas no app web (pasta Arquivo/) não aparecem no relógio
-    const paths = Object.keys(snap.all).filter((p) => /\.md$/i.test(p) && !hidden(p) && !/^Arquivo\//.test(p))
+    const paths = Object.keys(snap.all).filter((p) => /\.md$/i.test(p) && !hidden(p))
     // contagem de tarefas guardada por versão do arquivo: só baixa o que mudou
     const idx = store.get('idx') || {}
     const next = {}
@@ -199,6 +200,7 @@ export function createCofre({ fetch, getSetting, store }) {
         completed: next[p].done,
         size: next[p].size,
         fav: !!(meta.fav[p] && meta.fav[p].on),
+        archived: ARCH_RE.test(p),
         color: colorFor(meta, p),
       }))
     // cor de todas as pastas (inclusive as que só têm subpastas)
@@ -276,6 +278,40 @@ export function createCofre({ fetch, getSetting, store }) {
     })
   }
 
+  // Arquivar = mover para Arquivo/<caminho> (igual ao app web); desarquivar = voltar ao caminho de origem.
+  // Favorito e cor da nota acompanham a mudança no .cofre/meta.json.
+  async function archive(path, on) {
+    const c = cfg()
+    return withRetry(async () => {
+      const snap = await snapshot(c)
+      const e = snap.all[path]
+      if (!e) throw new Error('Nota não encontrada')
+      if (on === ARCH_RE.test(path)) return { ok: true, path, v: e.sha }
+      const want = on ? ARCH + '/' + path : path.slice(ARCH.length + 1)
+      let dest = want
+      for (let i = 2; snap.all[dest]; i++) dest = want.replace(/\.md$/i, '') + ' ' + i + '.md'
+      const changes = [{ path, del: true }, { path: dest, sha: e.sha }]
+      const me = snap.all[META]
+      if (me) {
+        try {
+          const data = JSON.parse(await readBlob(c, me.sha))
+          let touched = false
+          ;['fav', 'color'].forEach((k) => {
+            if (data[k] && data[k][path] !== undefined) {
+              data[k][dest] = data[k][path]
+              delete data[k][path]
+              touched = true
+            }
+          })
+          if (touched) changes.push({ path: META, content: JSON.stringify(data, null, 1) })
+        } catch (err) {}
+      }
+      await commit(c, snap, changes, (on ? 'arquivou "' : 'desarquivou "') + noteTitle(path) + '"')
+      store.set('meta', null)
+      return { ok: true, path: dest, v: e.sha, archived: on }
+    })
+  }
+
   // Favoritar/desfavoritar: grava em .cofre/meta.json (o app web lê o mesmo arquivo).
   async function setFav(path, on) {
     const c = cfg()
@@ -315,6 +351,9 @@ export function createCofre({ fetch, getSetting, store }) {
         case 'NOTE_DELETE':
           if (!p.path) throw new Error('NOTE_DELETE sem path')
           return remove(p.path)
+        case 'NOTE_ARCHIVE':
+          if (!p.path) throw new Error('NOTE_ARCHIVE sem path')
+          return archive(p.path, !!p.on)
         case 'NOTE_FAV':
           if (!p.path) throw new Error('NOTE_FAV sem path')
           return setFav(p.path, !!p.fav)
