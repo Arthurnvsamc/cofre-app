@@ -224,8 +224,16 @@ export function createCofre({ fetch, getSetting, store }) {
     return { ok: true, notes, folderColors, accent, order, sort: sortMode }
   }
 
-  async function get(path) {
+  // Com a versão (sha) que a lista já trouxe, basta 1 pedido ao GitHub em vez de 4.
+  async function get(path, v) {
     const c = cfg()
+    if (v && /^[0-9a-f]{40}$/.test(v)) {
+      try {
+        return { ok: true, path, title: noteTitle(path), content: await readBlob(c, v), v }
+      } catch (e) {
+        if (e.status !== 404 && e.status !== 422) throw e
+      }
+    }
     const snap = await snapshot(c)
     const e = snap.all[path]
     if (!e) throw new Error('Nota não encontrada')
@@ -342,7 +350,7 @@ export function createCofre({ fetch, getSetting, store }) {
           return list()
         case 'NOTE_GET':
           if (!p.path) throw new Error('NOTE_GET sem path')
-          return get(p.path)
+          return get(p.path, String(p.v || ''))
         case 'NOTE_SAVE':
           if (!p.path) throw new Error('NOTE_SAVE sem path')
           return save(p.path, typeof p.content === 'string' ? p.content : '', p.baseV || '')

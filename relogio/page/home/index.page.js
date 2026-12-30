@@ -937,6 +937,8 @@ Page(
       order: {},
       sortMode: 'custom',
       usage: {},
+      openSeq: 0,
+      lastTap: 0,
       expanded: {},
       homeRows: [],
       homeIndex: 0,
@@ -992,6 +994,21 @@ Page(
     },
 
     // ------------------------------------------------------------ widgets
+
+    /** Executa depois do evento atual; ignora toques repetidos em menos de 350 ms. */
+    later(fn) {
+      const now = Date.now()
+      if (now - (this.state.lastTap || 0) < 350) return
+      this.state.lastTap = now
+      setTimeout(() => {
+        try {
+          fn()
+        } catch (e) {
+          logger.log('later: ' + safeText(e && e.message))
+          this.renderHome()
+        }
+      }, 10)
+    },
 
     add(type, opts) {
       const w = createWidget(type, opts)
@@ -1065,7 +1082,7 @@ Page(
           text_size: 20,
           normal_color: THEME.accent,
           press_color: THEME.press,
-          click_func: buttonFn,
+          click_func: () => buttonFn && this.later(buttonFn),
         })
       }
     },
@@ -1352,8 +1369,8 @@ Page(
 
     /**
      * Baixa em segundo plano, uma por vez, só o que vale ter no relógio:
-     * favoritas, notas com checklist e notas que você já abriu — e só se mudaram.
-     * Notas só de texto baixam quando você abre.
+     * todas as notas pequenas (favoritas e as mais usadas primeiro) — e só se mudaram.
+     * Assim abrir uma nota é instantâneo; notas grandes baixam quando você abre.
      */
     preloadChanged() {
       if (this.state.preloading) return
@@ -1363,10 +1380,9 @@ Page(
           if (outboxFor(n.path)) return false
           if (Number(n.size || 0) > PRELOAD_MAX) return false
           const have = idx[n.path] !== undefined
-          if (!have && !n.fav && !(Number(n.tasks || 0) > 0)) return false
           return !have || (safeText(n.v) !== '' && idx[n.path] !== safeText(n.v))
         })
-        .sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0))
+        .sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || (this.state.usage[b.path] || 0) - (this.state.usage[a.path] || 0))
       if (!queue.length) return
 
       this.state.preloading = true
@@ -1375,7 +1391,8 @@ Page(
           this.state.preloading = false
           return
         }
-        if (this.state.keyboardActive || this.state.saving) {
+        // não disputa a conexão enquanto você digita, salva ou abre uma nota
+        if (this.state.keyboardActive || this.state.saving || this.state.screen === 'message') {
           setTimeout(next, 800)
           return
         }
@@ -1384,7 +1401,7 @@ Page(
           setTimeout(next, 50)
           return
         }
-        this.api('NOTE_GET', { path: n.path }, 15000)
+        this.api('NOTE_GET', { path: n.path, v: safeText(n.v) }, 15000)
           .then((data) => cacheSet(n.path, normalizeNote(data)))
           .catch(() => {})
           .then(() => setTimeout(next, 250))
@@ -1509,7 +1526,8 @@ Page(
         item_key_focus_change_func: (list, i, focus) => focus && this.selectHome(i),
         item_click_func: (list, i) => {
           this.selectHome(i)
-          this.activateHomeRow(i)
+          // troca de tela fora do callback da lista (apagar a lista dentro dele deixa a tela preta)
+          this.later(() => this.activateHomeRow(i))
         },
       })
 
@@ -1613,10 +1631,14 @@ Page(
 
       this.message(meta.title || t('note'), t('opening'))
       this.state.screen = 'message'
-      this.api('NOTE_GET', { path }, 15000)
+      const seq = ++this.state.openSeq
+      const still = () => seq === this.state.openSeq && this.state.screen === 'message'
+      const known = this.noteMeta(path)
+      this.api('NOTE_GET', { path, v: safeText(known && known.v) }, 15000)
         .then((data) => {
           const note = normalizeNote(Object.assign({}, data, { path, title: meta.title || data.title }))
           cacheSet(path, note)
+          if (!still()) return // você saiu antes de terminar: só guarda para abrir rápido depois
           this.state.note = note
           this.state.screen = 'note'
           this.state.noteIndex = 0
@@ -1624,6 +1646,7 @@ Page(
           this.renderNote()
         })
         .catch((e) => {
+          if (!still()) return
           if (isMissingNoteError(e)) {
             this.noteWasDeleted(path)
             return
@@ -1657,7 +1680,7 @@ Page(
       const meta = this.noteMeta(note.path)
       if (meta && meta.v && note.v && meta.v === note.v) return // nada mudou: não gasta conexão
       const path = note.path
-      this.api('NOTE_GET', { path }, 15000)
+      this.api('NOTE_GET', { path, v: safeText(meta && meta.v) }, 15000)
         .then((data) => {
           if (!this.state.note || this.state.note.path !== path || this.state.dirty || this.state.saving) return
           const fresh = normalizeNote(Object.assign({}, data, { path, title: note.title }))
@@ -1729,7 +1752,7 @@ Page(
         item_key_focus_change_func: (list, i, focus) => focus && this.selectNoteRow(i),
         item_click_func: (list, i) => {
           this.selectNoteRow(i)
-          this.activateNoteRow(i)
+          this.later(() => this.activateNoteRow(i))
         },
       })
 
@@ -2277,7 +2300,7 @@ Page(
           text_size: 21,
           normal_color: on ? c.color : COLOR.NEUTRAL,
           press_color: c.color,
-          click_func: () => this.pickChoice(i),
+          click_func: () => this.later(() => this.pickChoice(i)),
         })
       })
     },
